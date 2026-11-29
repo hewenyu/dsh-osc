@@ -52,7 +52,7 @@ jobs:
           node skills/sustainable-engineering/scripts/verify-doc-budgets.mjs "$@"
 
       - name: Markdown links and anchors
-        run: node skills/sustainable-engineering/scripts/verify-md-links.mjs --exclude 'skills/*/templates/**'
+        run: node skills/sustainable-engineering/scripts/verify-md-links.mjs
 
       - name: This repository's own Agent Notes
         run: node skills/sustainable-engineering/scripts/verify-agent-notes.mjs ${GOV_BASE:+--base "$GOV_BASE"}

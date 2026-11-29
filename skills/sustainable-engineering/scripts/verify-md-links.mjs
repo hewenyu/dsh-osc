@@ -19,33 +19,39 @@ import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from 'node
 import { dirname, join, relative, resolve, sep } from 'node:path'
 
 const VERSION = '1.0.0'
-const HELP = `Usage: node verify-md-links.mjs [--root <dir>] [--exclude <glob>]... [--no-anchors] [--allow-empty]
+const DEFAULT_EXCLUDES = ['**/skills/sustainable-engineering/templates/**']
+const HELP = `Usage: node verify-md-links.mjs [--root <dir>] [--exclude <glob>]... [--no-default-excludes]
+         [--no-anchors] [--allow-empty]
 
 Verify that relative links in Markdown files resolve to existing files and headings.
 
 Options:
-  --root <dir>      Directory to scan (default: cwd). Links may point outside it; a link
-                    starting with "/" resolves from --root.
-  --exclude <glob>  Skip Markdown files matching the glob (repeatable), e.g. "templates/**".
-  --no-anchors      Check file targets only, not #heading anchors.
-  --allow-empty     Exit 0 when no Markdown file is scanned (default: exit 2).
-  --version         Print the version.
-  -h, --help        Show this help.
+  --root <dir>           Directory to scan (default: cwd). Links may point outside it; a link
+                         starting with "/" resolves from --root.
+  --exclude <glob>       Skip Markdown files matching the glob (repeatable), e.g. "templates/**".
+  --no-default-excludes  Also scan packaged skill starter templates
+                         (default skips: ${DEFAULT_EXCLUDES.join(', ')}).
+  --no-anchors           Check file targets only, not #heading anchors.
+  --allow-empty          Exit 0 when no Markdown file is scanned (default: exit 2).
+  --version              Print the version.
+  -h, --help             Show this help.
 
 Files come from 'git ls-files --cached --others --exclude-standard' inside a Git work tree,
 otherwise from a directory walk that skips .git and node_modules. Symbolic links are not
-scanned (their targets are, when inside --root); a link may still point at one.
+scanned (their targets are, when inside --root); a link may still point at one. Exclusions
+apply only to scanned source files; links pointing into excluded files still resolve.
 
 Exit codes: 0 ok, 1 broken links, 2 usage or environment error, or zero files scanned.`
 
 class UsageError extends Error {}
 
 function parseArgs(argv) {
-  const options = { root: process.cwd(), exclude: [], anchors: true, allowEmpty: false, help: false, version: false }
+  const options = { root: process.cwd(), exclude: [], defaultExcludes: true, anchors: true, allowEmpty: false, help: false, version: false }
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]
     if (arg === '-h' || arg === '--help') options.help = true
     else if (arg === '--version') options.version = true
+    else if (arg === '--no-default-excludes') options.defaultExcludes = false
     else if (arg === '--no-anchors') options.anchors = false
     else if (arg === '--allow-empty') options.allowEmpty = true
     else if (arg === '--root' || arg === '--exclude') {
@@ -351,10 +357,22 @@ function main() {
   }
   const root = resolve(options.root)
   if (!existsSync(root) || !statSync(root).isDirectory()) throw new UsageError(`root is not a directory: ${options.root}`)
-  const excludes = options.exclude.map(glob => new RegExp(`^${globSource(glob)}$`, 'u'))
-  const files = listMarkdown(root).filter(file => !excludes.some(glob => glob.test(file)))
+  const defaultExcludes = options.defaultExcludes ? DEFAULT_EXCLUDES.map(glob => new RegExp(`^${globSource(glob)}$`, 'u')) : []
+  const explicitExcludes = options.exclude.map(glob => new RegExp(`^${globSource(glob)}$`, 'u'))
+  const allMarkdown = listMarkdown(root)
+  let defaultExcluded = 0
+  const files = []
+  for (const file of allMarkdown) {
+    if (explicitExcludes.some(glob => glob.test(file))) continue
+    if (defaultExcludes.some(glob => glob.test(file))) {
+      defaultExcluded++
+      continue
+    }
+    files.push(file)
+  }
   if (files.length === 0 && !options.allowEmpty) {
-    throw new UsageError(`no Markdown files to scan under ${root}${options.exclude.length > 0 ? ' after --exclude' : ''}; check --root and --exclude, or pass --allow-empty`)
+    const filtered = options.exclude.length > 0 || defaultExcluded > 0 ? ' after exclusions' : ''
+    throw new UsageError(`no Markdown files to scan under ${root}${filtered}; check --root and --exclude, or pass --allow-empty`)
   }
   const broken = []
   let checked = 0
@@ -406,7 +424,8 @@ function main() {
     for (const item of broken) console.error(`  ${item}`)
     return 1
   }
-  console.log(`verify-md-links: ${checked} relative link(s) in ${files.length} Markdown file(s) resolve.`)
+  const skipped = defaultExcluded > 0 ? ` (${defaultExcluded} default-excluded template file(s))` : ''
+  console.log(`verify-md-links: ${checked} relative link(s) in ${files.length} Markdown file(s) resolve${skipped}.`)
   return 0
 }
 
