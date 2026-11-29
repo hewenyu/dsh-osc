@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// sustainable-engineering v1.0.0
+// sustainable-engineering v1.1.0
 /**
  * verify-agent-notes: enforce the path-encoded layout and in-file format of Agent Notes.
  *
@@ -18,8 +18,9 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
 
-const VERSION = '1.0.0'
-const HELP = `Usage: node verify-agent-notes.mjs [--root <dir>] [--dir <notes-dir>] [--classes <a,b,...>] [--base <git-ref>]
+const VERSION = '1.1.0'
+const HELP = `Usage: node verify-agent-notes.mjs [--root <dir>] [--dir <notes-dir>] [--classes <a,b,...>]
+         [--warn-words <n>] [--base <git-ref>]
 
 Verify Agent Notes (decision records) under .agents/notes/.
 
@@ -28,6 +29,9 @@ Options:
   --dir <path>         Notes directory relative to --root (default: .agents/notes).
   --classes <list>     Comma-separated closed set of class folders
                        (default: feature,bug-fix,simplification,architecture,process,testing).
+  --warn-words <n>     Warn on stderr (still exit 0) when a live note under proposed/ or
+                       implemented/ (including translations) exceeds <n> CJK-aware words.
+                       Use verify-doc-budgets.mjs glob ceilings for hard caps.
   --base <git-ref>     Also fail when, relative to the merge-base of <git-ref> and HEAD, a
                        file under archived/ was modified, renamed, or deleted (archived notes
                        are frozen), or a file under rejected/ was modified (rejected notes
@@ -54,7 +58,10 @@ Checks:
 Exit codes: 0 ok, 1 violations, 2 usage or environment error.`
 
 const LIFECYCLES = ['proposed', 'implemented', 'rejected', 'archived']
+const LIVE_LIFECYCLES = new Set(['proposed', 'implemented'])
 const DEFAULT_CLASSES = ['feature', 'bug-fix', 'simplification', 'architecture', 'process', 'testing']
+const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/gu
+const CJK_PUNCTUATION_ONLY = /^[\u3000-\u303f\uff00-\uff65]+$/u
 const GUIDE_FILE = /^(?:README|AGENTS|CLAUDE)(?:\.[A-Za-z]{2}(?:-[A-Za-z]{2,4})?)?\.md$/u
 const INDEX_FILE = /^index\.(?:md|markdown|json|ya?ml|txt)$/iu
 const OTHER_MARKDOWN = /\.(?:markdown|mdown|mkdn|mkd|mdx)$/iu
@@ -82,13 +89,32 @@ const STATUS_TEXT = {
 
 class UsageError extends Error {}
 
+function countWords(text) {
+  return text
+    .replace(CJK, ' x ')
+    .split(/\s+/u)
+    .filter(token => token.length > 0 && !CJK_PUNCTUATION_ONLY.test(token))
+    .length
+}
+
+function parsePositiveInt(value, flag) {
+  if (value === undefined || !/^[1-9]\d*$/u.test(value)) {
+    throw new UsageError(`${flag} requires a positive integer, got ${value === undefined ? 'nothing' : value}`)
+  }
+  const parsed = Number(value)
+  if (!Number.isSafeInteger(parsed)) throw new UsageError(`${flag} exceeds safe integer range: ${value}`)
+  return parsed
+}
+
 function parseArgs(argv) {
-  const options = { root: process.cwd(), dir: '.agents/notes', classes: DEFAULT_CLASSES, base: undefined, help: false, version: false }
+  const options = { root: process.cwd(), dir: '.agents/notes', classes: DEFAULT_CLASSES, warnWords: undefined, base: undefined, help: false, version: false }
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]
     if (arg === '-h' || arg === '--help') options.help = true
     else if (arg === '--version') options.version = true
-    else if (['--root', '--dir', '--classes', '--base'].includes(arg)) {
+    else if (arg === '--warn-words') {
+      options.warnWords = parsePositiveInt(argv[++i], '--warn-words')
+    } else if (['--root', '--dir', '--classes', '--base'].includes(arg)) {
       const value = argv[++i]
       if (value === undefined) throw new UsageError(`${arg} requires a value`)
       if (arg === '--base' && value.startsWith('-')) throw new UsageError(`--base must name a commit, not an option: ${value}`)
@@ -263,6 +289,7 @@ function main() {
   }
   const classes = new Set(options.classes)
   const errors = []
+  const warnings = []
   let noteCount = 0
   const label = path => relative(root, path)
 
@@ -323,13 +350,20 @@ function main() {
         const date = checkDate(year, month, day)
         if (!date.valid) errors.push(`${label(path)}: ${year}-${month}-${day} is not a real date`)
         else if (date.future) errors.push(`${label(path)}: date ${year}-${month}-${day} is in the future; use the date the topic was first proposed`)
+        const text = readFileSync(path, 'utf8')
+        if (options.warnWords !== undefined && LIVE_LIFECYCLES.has(lifecycle)) {
+          const words = countWords(text)
+          if (words > options.warnWords) {
+            warnings.push(`${label(path)}: ${words} words exceeds --warn-words ${options.warnWords} (keep notes focused on one decision, not logs or task trackers)`)
+          }
+        }
         if (language) {
           const primary = `${year}-${month}-${day}-${topic}.md`
           if (!names.has(primary)) errors.push(`${label(path)}: translation has no primary note ${primary} beside it`)
           continue
         }
         noteCount++
-        checkFormat(readFileSync(path, 'utf8'), lifecycle, message => errors.push(`${label(path)}: ${message}`))
+        checkFormat(text, lifecycle, message => errors.push(`${label(path)}: ${message}`))
       }
     }
   }
@@ -343,6 +377,10 @@ function main() {
     }
   }
 
+  if (warnings.length > 0) {
+    console.warn(`verify-agent-notes warning (${warnings.length} oversized live note(s)):`)
+    for (const warning of warnings) console.warn(`  ${warning}`)
+  }
   if (errors.length > 0) {
     console.error(`verify-agent-notes failed (${errors.length} problem(s)):`)
     for (const error of errors) console.error(`  ${error}`)

@@ -36,27 +36,27 @@ A new capability registers itself at an extension point. The central runtime, co
 
 ## 4. Keep the change face equal to the review face
 
-A change carries only the lines its stated behavior change needs, so a reviewer can see every behavioral difference.
+A change carries only the lines its stated behavior change needs, so reviewers see every behavioral difference.
 
-- **Reviewer checks:** could a behavior change be hiding inside this diff's moves, renames, or reformatting?
-- **Wrong:** a "move module" PR that also upgrades error handling; a refactor bundled with a fix; drive-by reformatting of untouched files.
-- **Right:** move code verbatim in one change (`git mv` plus import updates), change behavior in the next; list every observable difference (error codes, ordering, timing) when a rewrite is unavoidable.
-- Performance-sensitive changes carry before/after numbers for the touched path (runtime, peak and steady memory), same environment and input. "The overall benchmark is green" is not evidence.
+- **Reviewer checks:** could a behavior change hide inside moves, renames, or reformatting, or does this PR bundle unrelated slices?
+- **Wrong:** a "move module" PR that also changes error handling; drive-by reformatting; horizontal multi-thousand-line PRs ("all storage first, APIs later, tests last") with no independently testable contract.
+- **Right:** land moves/renames verbatim in one PR (`git mv` + imports) and behavior in the next; slice features vertically — each PR ships one independently verifiable behavior or invariant through the real entry path, with its tests and owning docs; assign one named owner for shared integration files when agents work in parallel.
+- Performance-sensitive changes carry before/after numbers for the touched path (runtime, memory), same environment and input.
 
 ## 5. Require falsifiable evidence
 
-A claim is checked by something that would fail if it were false: a measurement, a gate, or a test through the real entry path.
+A claim is checked by something that fails if false: a measurement, gate, or real-entry test.
 
-- **Reviewer checks:** would this test fail if the feature were broken in production?
-- Testing rules that follow:
-  - **Verify the world, not the self-report.** Re-read the file, re-run the command, query the database. An assertion on an agent's or function's own "success" message passes when it lies. Assert untouched files are byte-identical.
-  - **Test the real entry path.** The shipped binary, CLI, HTTP route, plugin loader, or built artifact, not a hand-assembled object graph. 100% line coverage with hand-mounted components can coexist with a product that crashes on first use.
-  - **Prefer real implementations over mocks.** Mock only the expensive or nondeterministic boundary (network, model API, clock); keep everything downstream real.
-  - **Negative controls** for every guard (see [mechanical-enforcement.md](mechanical-enforcement.md)).
-  - **Tests own their resources.** Allocate ports, temp paths, and child processes per test and release them in teardown; a test that passes only when run alone is a defect in the test.
+- **Reviewer checks:** would this test fail if the feature broke in production?
+- Testing rules:
+  - **Verify the world, not the self-report.** Re-read the file, re-run the command, query the database. Assert untouched files are byte-identical.
+  - **Test the real entry path.** The shipped binary, CLI, HTTP route, plugin loader, or built artifact, not a hand-assembled graph.
+  - **Prefer real implementations over mocks.** Mock only expensive or nondeterministic boundaries (network, model API, clock).
+  - **Negative controls** for every guard ([mechanical-enforcement.md](mechanical-enforcement.md)).
+  - **Tests own their resources.** Allocate ports, temp paths, and child processes per test and release them in teardown.
   - **Coverage is necessary, never sufficient.** An uncovered line is often dead code to delete, not a test to bolt on.
-  - **A flaky test is a defect.** Fix it, or quarantine it in a named list with an owner and an expiry date that CI enforces. Never mask it with automatic retries; a retried pass hides the race the test exists to catch.
-- **One library per capability.** A new direct dependency names the capability it covers and why the existing dependency cannot; a second HTTP client, validation library, or date library needs an Agent Note, because two owners of one job drift like two copies of one fact.
+  - **A flaky test is a defect.** Fix it, or quarantine it with an owner and CI-enforced expiry; never mask races with automatic retries.
+- **One library per capability.** A new direct dependency names its capability and why existing dependencies cannot cover it; a second client or validator needs an Agent Note.
 
 ## Boundary validation
 

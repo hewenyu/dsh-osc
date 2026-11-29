@@ -1,6 +1,6 @@
 # Agent Notes: decision memory
 
-An Agent Note records one decision: the problem, what was chosen, what was rejected and why, and what the choice costs. It is the memory a new agent session does not have. Without it, the next session reconstructs intent from code, misses the constraint, and re-proposes the option that was already rejected.
+An Agent Note records one decision: the problem, what was chosen, what was rejected and why, and what it costs. Without it, a new session reconstructs intent from code and re-proposes rejected options.
 
 ## When to write one
 
@@ -15,9 +15,9 @@ Write or update a note in the same change only for lasting rationale that code, 
 | New gate, workflow, or policy | Work that follows an existing note's decision |
 | An agent repeatedly "corrects" the same thing the wrong way | |
 
-The last row matters most in agent-heavy repositories. DeepSeek Harness wrote `2026-07-26-dependencies-over-hand-rolling.md` because agents inferred an unwritten "never add dependencies" rule and kept hand-rolling libraries; one note with rejected alternatives ended it.
+DeepSeek Harness wrote `2026-07-26-dependencies-over-hand-rolling.md` because agents kept hand-rolling libraries under an imagined "no dependencies" rule; one note with rejected alternatives ended it.
 
-Updating the note that already owns the decision satisfies the rule. Never create a second note for the same decision.
+Updating the owning note satisfies the rule. Never create a second note for the same decision.
 
 ## Layout: the path is the index
 
@@ -52,11 +52,11 @@ Templates: [proposed](../templates/agent-note-proposed.md), [implemented](../tem
 
 ### Alternatives considered is mandatory
 
-Each genuine alternative gets one bold-led line and the concrete reason it lost. A decision recorded without what it beat invites re-litigation, which is the failure notes exist to prevent. Alternatives are recorded, never invented: if a decision truly had no contender, write the status quo as the alternative and say why it was insufficient.
+Each genuine alternative gets one bold-led line and why it lost. Decisions without what they beat invite re-litigation. Never invent alternatives: if none existed, record the status quo and why it fell short.
 
 ### Status lines carry no dates
 
-The filename holds the proposal date; version control holds everything else. A rejected note's reason is the one status with content, because the verdict is what a reader comes for.
+The filename holds the proposal date; Git holds the rest. Only `rejected` carries status text, because the verdict is what readers need.
 
 ## Lifecycle transitions
 
@@ -71,16 +71,21 @@ The filename holds the proposal date; version control holds everything else. A r
 
 Plan language ("should", "will", `## Plan`, `## Migration plan`, `## Acceptance criteria`) in an implemented note means the proposed → implemented rewrite was skipped; the verifier rejects those headings.
 
+### Multi-PR decisions and bounded size
+
+A note records one decision, not one pull request or a task tracker. A large proposal may ship across several small PRs: keep it in `proposed/` until its stated acceptance criteria ship, update `docs/` for each merged slice's live behavior, and skip extra notes unless a slice makes a separate lasting decision (which links the proposal). Keep PR tables, checklists, and refactor logs in the issue tracker. If a shipped scope narrows, review that change explicitly, move the shipped decision to `implemented/`, and record dropped scope in `## Alternatives considered` or a separate `rejected/` note.
+
+Bound note growth with `verify-agent-notes.mjs --warn-words <n>` for early warnings on live notes (`proposed/`, `implemented/`), and glob ceilings in [`verify-doc-budgets.mjs`](../scripts/verify-doc-budgets.mjs) (with exact exceptions for legacy brownfield notes) for hard caps that leave frozen `archived/` and `rejected/` untouched.
+
 ### Consolidation
 
-A fully superseded implemented note may be merged into its current owner and deleted only when the owner preserves every unique rationale, alternative, consequence, and verification, and every inbound link is repaired. Partial supersession keeps both notes, cross-linked. Never rely on version-control history as the only copy of a rationale.
+A superseded implemented note may merge into its current owner only when the owner keeps every unique rationale, alternative, consequence, and verification, and inbound links are repaired. Partial supersession keeps both notes cross-linked.
 
 ## Workflow inside a change
 
-1. Before designing, search the live lifecycles and read titles and status lines first: `rg -l -i "<term>" .agents/notes/{implemented,rejected,proposed} | xargs head -n 3`. Open the notes that match; do not re-propose a rejected option without new evidence that beats its recorded reason. `archived/` is history, searched only on purpose.
-2. For substantial future work, open a `proposed/` note and get it reviewed before building.
-3. In the implementing change, move it to `implemented/` and rewrite it to present tense.
-4. Link the note from the root `AGENTS.md` rule or module README that states the resulting rule, so the rule stays one line and the why stays one click away.
+1. Search live lifecycles before designing (`rg -l -i "<term>" .agents/notes/{implemented,rejected,proposed} | xargs head -n 3`); open matches and never re-propose a rejected option without stronger evidence. Search `archived/` only on purpose.
+2. Open a `proposed/` note for substantial work and review it before building.
+3. Move it to `implemented/` in present tense once its stated scope ships, and link it from the `AGENTS.md` rule or module README that states the resulting rule.
 
 ## Provenance
 

@@ -38,6 +38,7 @@ npx skills add hewenyu/dsh-osc -g       # 安装到用户全局
 ```text
 /plugin marketplace add hewenyu/dsh-osc
 /plugin install sustainable-engineering@dsh-osc
+/plugin install doc-stewardship@dsh-osc     # 可选：面向小模型与高频小 PR 的文档管家
 ```
 
 **Codex 与 Antigravity（手动克隆安装）**
@@ -49,40 +50,39 @@ DEST=~/.agents/skills             # Codex 用户全局；Antigravity 用 ~/.gemi
   mkdir -p "$DEST"; cp -R "$TMP/skills/sustainable-engineering" "$DEST/" )
 ```
 
-- **Codex**：用户全局 `~/.agents/skills/`，项目级 `.agents/skills/`（旧版 `~/.codex/skills/` 仅作兼容）。
-- **Antigravity**：用户全局 `~/.gemini/config/skills/`（App / CLI `agy` / IDE 通用），项目级 `.agents/skills/`。
-- **手动复制**：将 [skills/sustainable-engineering/](skills/sustainable-engineering/) 直接复制到任意 Agent 的 skills 目录即可。
+- **可选配套 Skill**：需要专职文档同步与路径上下文切片时，额外复制 [skills/doc-stewardship/](skills/doc-stewardship/)（两个 Skill 完全独立，可单独或组合安装）。
+- **Codex / Antigravity 路径**：Codex 用 `~/.agents/skills/`（全局）或 `.agents/skills/`（项目）；Antigravity 用 `~/.gemini/config/skills/`（全局）或 `.agents/skills/`（项目）。
 
 </details>
 
 ### 2. 直接对你的 Agent 说
 
-- **先体检**：“用 `sustainable-engineering` 审计一下这个仓库的健康度，告诉我从哪一级开始。”
-- **15 分钟起步**：“按 `sustainable-engineering` 的 Day 1 给仓库搭好 `AGENTS.md` 和 `.agents/notes/`。”
+- **先体检**：“用 `sustainable-engineering` 审计仓库健康度，给出起步级别。”
+- **15 分钟起步**：“按 Day 1 给仓库搭好 `AGENTS.md` 和 `.agents/notes/`。”
 - **安全做需求**：“按工作流 B 实现这个功能：……”
-- **把事故变护栏**：“这个线上 bug 已修复，按工作流 D 写复盘并补上机械门禁。”
+- **把事故变护栏**：“这个线上 bug 已修复，按工作流 D 写复盘并补门禁。”
 
 ---
 
 ## 🔥 为什么 Vibe Coding 项目会崩？
 
-代码越写越快，几个月后却没人敢改——根源不是模型不够强，而是**没有持久记忆、也没有机械护栏**：
+代码越写越快，几个月后却没人敢改——根源是**没有持久记忆、也没有机械护栏**：
 
-| 常见崩坏现场 | 传统做法的死胡同 | 接入 Sustainable Engineering 后 |
+| 常见崩坏现场 | 传统死胡同 | 接入后 |
 |---|---|---|
-| `AGENTS.md` 膨胀到 5,000 词，Agent 根本不遵守 | 越写越长，重点淹没 | 常驻文档强制**字数预算**，每条 1–3 行 + 链接 |
-| 新会话反复重提 3 个月前已否决的方案（如改用 Redis） | 靠人脑一遍遍提醒 | `.agents/notes/` 强制记录**被放弃的方案**，动手前必查 |
-| 老仓库已有 70 处 `as any` / 空 `catch`，新规则推不动 | 要么全量停工重构，要么彻底放弃 | **棘轮基线**冻结旧债，新增即失败，只减不增 |
-| `docs/` 充斥“以前/计划 v2”与过期 API 表 | 文档很快失去信任 | **事实与因果分离**，目录由脚本生成并校验新鲜度 |
-| 单元测试全绿，线上却因未等子进程退出损坏数据 | Mock 掉了真实边界 | **验证真实世界** + 事故复盘沉淀为永久门禁 |
+| `AGENTS.md` 膨胀到 5,000 词没人看 | 越写越长 | 常驻文档**字数预算**，每条 1–3 行 + 链接 |
+| 新会话反复重提已否决方案（如改用 Redis） | 靠人脑提醒 | `.agents/notes/` 必记**被放弃方案**，动手前先查 |
+| 老仓库几十处 `as any` / 空 `catch` 推不动新规 | 全量重构或放弃 | **棘轮基线**冻结旧债，新增即失败，只减不增 |
+| `docs/` 充斥“以前/计划 v2”与过期表 | 文档失信 | **事实与因果分离**，目录脚本生成并校验新鲜度 |
+| 单测全绿，线上却因未等子进程退出丢数据 | Mock 掉真实边界 | **验证真实世界** + 事故复盘沉淀为永久门禁 |
 
-> 坦诚边界：机械脚本只能守住可自动判定的不变量（预算、笔记格式、链接、棘轮防放宽）；架构边界与测试断言质量仍依赖人工评审与项目自有检查。
+> 边界说明：脚本只守住可机械判定的不变量；架构边界与断言质量仍依赖人工评审与项目自有门禁。
 
 ---
 
 ## 🛠 它不只是 Prompt：开箱即用的机械门禁
 
-内置 **4 个零依赖 Node.js 18+ 脚本**，可直接从 Skill 目录运行或拷贝到 `scripts/governance/` 接入 CI：
+内置 **5 个零依赖 Node.js 18+ 脚本**（核心治理 4 个 + 文档管家 1 个），可直接运行或拷贝到 `scripts/governance/` 接入 CI：
 
 ```text
 $ node scripts/governance/verify-doc-budgets.mjs --list
@@ -102,10 +102,11 @@ verify-agent-notes failed:
 
 | 脚本 | 守住什么 | 关键防绕过 |
 |---|---|---|
-| [`verify-doc-budgets.mjs`](skills/sustainable-engineering/scripts/verify-doc-budgets.mjs) | 文档字数上限（中日文逐字计数） | `--base` 拦截调高上限或删条目 |
-| [`verify-agent-notes.mjs`](skills/sustainable-engineering/scripts/verify-agent-notes.mjs) | 路径、Status、非空章节、禁 `INDEX.md` | `--base` 冻结 `archived/` 与 `rejected/` |
-| [`ratchet-baseline.mjs`](skills/sustainable-engineering/scripts/ratchet-baseline.mjs) | 冻结旧债，新增即失败，只减不增 | 多行正则、外部 `--findings`、`git mv`、空扫描报错、`--base` 防放宽 |
-| [`verify-md-links.mjs`](skills/sustainable-engineering/scripts/verify-md-links.mjs) | 相对链接与 GitHub/CJK 锚点 | 多行链接、平衡括号、行内代码标题、空扫描报错 |
+| [`verify-doc-budgets.mjs`](skills/sustainable-engineering/scripts/verify-doc-budgets.mjs) | 文档与活跃笔记字数上限（支持 glob 默认上限与 CJK） | `--base` 拦截抬高上限、删条目与新精确覆盖放宽 |
+| [`verify-agent-notes.mjs`](skills/sustainable-engineering/scripts/verify-agent-notes.mjs) | 路径、Status、非空章节、禁 `INDEX.md`、可选 `--warn-words` | `--base` 冻结 `archived/` 与 `rejected/` |
+| [`ratchet-baseline.mjs`](skills/sustainable-engineering/scripts/ratchet-baseline.mjs) | 冻结旧债，新增即失败，只减不增 | 多行正则、`--findings`、`git mv`、空扫描报错、`--base` 防放宽 |
+| [`verify-md-links.mjs`](skills/sustainable-engineering/scripts/verify-md-links.mjs) | 相对链接与 GitHub/CJK 锚点 | 默认仅跳过本 skill 占位模板、空扫描报错 |
+| [`docs-context.mjs`](skills/doc-stewardship/scripts/docs-context.mjs) | 路径→文档归属切片（`--context` / `--base` / `--check`） | 支持多片分片 manifest；`--base` 诚实输出审查候选 |
 
 退出码统一：`0` 通过、`1` 违规、`2` 用法/配置错误（均支持 `--help` / `--version`）。
 
@@ -163,13 +164,11 @@ flowchart LR
 <summary>查看完整仓库结构与独立脚本运行示例</summary>
 
 ```text
-skills/sustainable-engineering/
-├── SKILL.md            # Skill 主入口（1,406 词）：规则、工作流 A–D、按需索引
-├── references/         # 7 篇无重叠专题文档，按需加载
-├── templates/          # 13 份起步模板（AGENTS.md、笔记、复盘、CODEOWNERS、CI、lefthook 等）
-└── scripts/            # 4 个零依赖 Node.js 18+ 门禁脚本
-tests/scripts.test.mjs  # 128 项正/反向对照测试（Node 18 & 22 CI 验证）
-.agents/notes/          # 本仓库自身的设计决策记录（Dogfooding）
+skills/
+├── sustainable-engineering/   # 核心治理 Skill：SKILL.md、7 篇 references、13 份模板、4 个脚本
+└── doc-stewardship/           # 独立配套 Skill（657 词）：小模型增量同步、定期剪枝与 docs-context.mjs
+tests/scripts.test.mjs         # 正/反向对照测试（Node 18 & 22 CI 验证）
+.agents/notes/                 # 本仓库自身的设计决策记录
 ```
 
 脱离 Agent 直接运行脚本：
@@ -190,7 +189,7 @@ node "$S/ratchet-baseline.mjs" --root . --help
 
 本仓库按自身规则维护（[AGENTS.md](AGENTS.md)、[.agents/notes/](.agents/notes/README.md)）：
 
-- **128 项正/反向对照测试**（含真实 CI 模板执行，覆盖 Node 18 / 22+）
+- **150 项正/反向对照测试**（含真实 CI 模板与独立 Skill 拷贝执行，覆盖 Node 18 / 22+）
 - **Claude Code / Codex / Antigravity 三方对抗评审通过**（验证跨会话记忆、棘轮防放宽与多端安装路径）
 
 ---
@@ -202,7 +201,7 @@ node "$S/ratchet-baseline.mjs" --root . --help
 ```sh
 node --test tests/*.test.mjs
 node skills/sustainable-engineering/scripts/verify-doc-budgets.mjs --manifest .github/doc-budgets.manifest.json
-node skills/sustainable-engineering/scripts/verify-md-links.mjs --exclude 'skills/*/templates/**'
+node skills/sustainable-engineering/scripts/verify-md-links.mjs
 node skills/sustainable-engineering/scripts/verify-agent-notes.mjs
 ```
 

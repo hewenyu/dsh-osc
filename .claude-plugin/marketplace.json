@@ -8,11 +8,20 @@
   "plugins": [
     {
       "name": "sustainable-engineering",
-      "version": "1.0.0",
-      "description": "Keep a repository maintainable for years: AGENTS.md hierarchy, decision notes with rejected alternatives, word budgets, ratchet baselines, defensive habits, and incident-to-guardrail loops.",
+      "version": "1.1.0",
+      "description": "Keep a repository maintainable for years: AGENTS.md hierarchy, decision notes with rejected alternatives, glob word budgets, ratchet baselines, defensive habits, vertical slicing, and incident-to-guardrail loops.",
       "source": "./",
       "strict": false,
       "skills": ["./skills/sustainable-engineering"],
+      "category": "development"
+    },
+    {
+      "name": "doc-stewardship",
+      "version": "1.0.0",
+      "description": "Lightweight companion skill for small-model doc stewards: path-to-doc ownership routing, minimal declared context lists, post-PR incremental doc sync, and periodic pruning.",
+      "source": "./",
+      "strict": false,
+      "skills": ["./skills/doc-stewardship"],
       "category": "development"
     }
   ]

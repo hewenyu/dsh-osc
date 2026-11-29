@@ -15,7 +15,7 @@ Write or update a note in the same change only for lasting rationale that code, 
 | Choosing between real alternatives, or rejecting a tempting one | Local UI tweaks, copy edits, dependency bumps |
 | A process or tooling rule (new gate, workflow, policy) | Following an existing note's decision |
 
-Updating the note that already owns a decision satisfies the rule; do not create a duplicate.
+Updating the note that already owns a decision satisfies the rule; do not create a duplicate. A note records one decision, not a PR log, audit journal, or task checklist: keep multi-PR work under one `proposed/` note until its stated scope ships, update `docs/` per merged slice, and move the note to `implemented/` on the final slice.
 
 ## Layout
 

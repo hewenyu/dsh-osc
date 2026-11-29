@@ -63,15 +63,16 @@ Run this against any document an agent produced:
 
 ## Word budgets
 
-Standing documents get hard word ceilings in a manifest ([template](../templates/doc-budgets.manifest.json)) checked by [`verify-doc-budgets.mjs`](../scripts/verify-doc-budgets.mjs). Budget the documents that are loaded often or grow by accretion: root and subtree `AGENTS.md`, `architecture.md`, the notes README, any `SKILL.md`. Add each new subtree `AGENTS.md` to the manifest in the change that creates it. Reasonable starting ceilings: root `AGENTS.md` 1,200–2,000; subtree `AGENTS.md` 600; `architecture.md` 2,400. In CI, `--base` fails a raised ceiling or a removed entry unless the reviewed change passes `--allow-ceiling-change`.
+Standing documents get hard word ceilings in a manifest ([template](../templates/doc-budgets.manifest.json)) checked by [`verify-doc-budgets.mjs`](../scripts/verify-doc-budgets.mjs). Use glob defaults (`**/AGENTS.md: 600`, `docs/**/*.md: 2500`, `.agents/notes/{proposed,implemented}/**/*.md: 1200`) so parallel branches adding new docs or subtree instructions do not collide on one manifest; exact paths override globs, and the lowest matching glob wins. Reasonable starting ceilings: root `AGENTS.md` 1,200–2,000; subtree `AGENTS.md` 600; `architecture.md` 2,400. In CI, `--base` fails any raised ceiling, removed entry, or new exact override looser than a base glob unless `--allow-ceiling-change` is passed.
 
 When the check fails, in this order:
 
 1. **Relocate** content that belongs in another tier; leave a one-line link.
-2. **Condense** content that belongs here.
-3. **Raise** the ceiling only when the content needs the space, with the justification in the pull request. A ceiling that is too low is a budget bug, not a reason to delete required rules: a standing rule leaves only by relocation, with a link left behind.
+2. **Split by contract** when a doc nears its ceiling while serving distinct owners or suffering concurrent edits; keep a thin parent overview and repair inbound links.
+3. **Condense** content that belongs here.
+4. **Raise** the ceiling only with a PR justification; never delete a required standing rule without relocating and linking it.
 
-Keep roughly 5% headroom after any change so the next legitimate edit does not fail immediately. Ceilings are guardrails, not reduction targets.
+Keep roughly 5% headroom after any change so the next edit does not fail immediately. Ceilings are guardrails, not reduction targets.
 
 ## Provenance
 

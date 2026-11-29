@@ -26,7 +26,8 @@ A new rule with 300 existing violations cannot wait for every fix. The ratchet r
 - **Moves keep their allowance.** After `git mv`, or extracting legacy lines into a new file, `--prune --base <ref>` carries each allowance to the file the change adds or renames. Per-fingerprint totals never grow, and one extra finding still fails.
 - **Stale entries fail** until `--prune` removes them in the same change, so the baseline cannot hide a later regression.
 - **Every configured rule is recorded**, even with zero findings, so a rule cannot ship unrecorded and adopt new debt later. A rule that scans zero files is an error unless marked `"allowEmpty": true`. A retired rule stays as a tombstone with its reason.
-- **No command adds allowances, and `--base` makes that mechanical.** Against the merge-base of the base branch, CI fails when a recorded rule gains a fingerprint or count, leaves the config or baseline, changes its pattern, loses an include glob, or gains an exclude glob. [templates/CODEOWNERS](../templates/CODEOWNERS) puts the checker itself under owner review.
+- **No command adds allowances, and `--base` makes that mechanical.** Against the merge-base, CI fails when a recorded rule grows, leaves the config/baseline, changes its pattern, or widens exclusions. [templates/CODEOWNERS](../templates/CODEOWNERS) puts the checker under owner review.
+- **Cleanup stop-loss.** Fix active failures, add real-entry regression tests, and freeze the class. Once active harm is contained and new debt is blocked, return to product work and pay down legacy entries opportunistically when touching a file; never stall product delivery to chase a zero baseline. A flat baseline still blocks new debt; retire a rule only when its invariant is obsolete.
 
 ```sh
 node scripts/governance/ratchet-baseline.mjs --init                    # once, when adopting
@@ -35,13 +36,7 @@ node scripts/governance/ratchet-baseline.mjs --prune --base origin/main  # when 
 node scripts/governance/ratchet-baseline.mjs --list                    # remaining debt and scanned-file counts
 ```
 
-Scanners behind the same contract:
-
-- **`"multiline": true`** matches the whole file, for patterns such as Python `except Exception:` followed by `pass`, or an empty `catch (e) {}` split across lines.
-- **`mustMatch` / `mustNotMatch`** samples run on every invocation, so an edited pattern that stops matching fails with exit 2.
-- **`--findings <json>`** ratchets any linter's output for rules declared `"external": true`; each entry is `{rule, file, text}` or `{rule, file, line}`: `ruff check --select S110 --output-format=json . | jq '[.[] | {rule: "ruff-s110", file: .filename, line: .location.row}]'`. Prefer this over a regex wherever a parser-based linter already has the rule.
-
-Per-line regex is the default; regex rules also match inside strings and comments. Good candidates: type escapes, unchecked errors, global state, empty `catch` blocks, deprecated calls, lint-disable comments.
+Scanners behind the same contract: `"multiline": true` (whole-file match for multi-line blocks), `mustMatch`/`mustNotMatch` self-tests (exit 2 if a regex stops matching), and `--findings <json>` for `"external": true` parser-based linter rules (prefer over regex when a linter already owns the rule). Per-line regex is the default and also matches inside strings/comments.
 
 ## Gates that matter by year two
 
@@ -50,7 +45,7 @@ Per-line regex is the default; regex rules also match inside strings and comment
 
 ## Generated artifacts: generate plus `--check`
 
-Anything derivable from source (API tables, config catalogs, CLI help, schema docs) is generated, committed, and freshness-checked:
+Anything derivable from source or authoritative specs (API tables, config catalogs, CLI help, schema docs, org/role diagrams and ownership tables) is generated, committed, and freshness-checked:
 
 ```sh
 <generator> --check            # preferred: render in memory and compare

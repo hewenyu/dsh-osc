@@ -16,6 +16,8 @@ import { fileURLToPath } from 'node:url'
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const SCRIPTS = resolve(REPO, 'skills/sustainable-engineering/scripts')
 const TEMPLATES = resolve(SCRIPTS, '../templates')
+const STEWARD_SCRIPTS = resolve(REPO, 'skills/doc-stewardship/scripts')
+const STEWARD_TEMPLATES = resolve(STEWARD_SCRIPTS, '../templates')
 const TIMEOUT = 30_000
 
 function sandbox(t) {
@@ -34,10 +36,18 @@ function write(root, path, content) {
 const read = (root, path) => readFileSync(join(root, path), 'utf8')
 const fingerprint = (ruleId, text) => createHash('sha256').update(`${ruleId}\0${text.trim().replace(/\s+/gu, ' ')}`).digest('hex').slice(0, 16)
 
-function run(script, args, cwd, env = process.env) {
-  const result = spawnSync(process.execPath, [join(SCRIPTS, script), ...args], { cwd, encoding: 'utf8', timeout: TIMEOUT, env })
+function runAt(scriptDir, script, args, cwd, env = process.env) {
+  const result = spawnSync(process.execPath, [join(scriptDir, script), ...args], { cwd, encoding: 'utf8', timeout: TIMEOUT, env })
   assert.equal(result.error, undefined, `${script} did not finish: ${result.error?.message}`)
   return { code: result.status, out: result.stdout, err: result.stderr }
+}
+
+function run(script, args, cwd, env = process.env) {
+  return runAt(SCRIPTS, script, args, cwd, env)
+}
+
+function runSteward(script, args, cwd, env = process.env) {
+  return runAt(STEWARD_SCRIPTS, script, args, cwd, env)
 }
 
 function git(cwd, ...args) {
@@ -52,26 +62,30 @@ function commitAll(dir, message = 'commit') {
 }
 
 const SCRIPT_NAMES = ['verify-doc-budgets.mjs', 'verify-agent-notes.mjs', 'ratchet-baseline.mjs', 'verify-md-links.mjs']
+const ALL_SCRIPTS = [
+  ...SCRIPT_NAMES.map(script => ({ dir: SCRIPTS, script, skill: 'sustainable-engineering', version: '1.1.0' })),
+  { dir: STEWARD_SCRIPTS, script: 'docs-context.mjs', skill: 'doc-stewardship', version: '1.0.0' },
+]
 
 describe('every script', () => {
-  for (const script of SCRIPT_NAMES) {
+  for (const { dir: scriptDir, script, skill, version } of ALL_SCRIPTS) {
     it(`${script} prints --help with exit 0 and rejects unknown flags with exit 2`, (t) => {
       const dir = sandbox(t)
-      const help = run(script, ['--help'], dir)
+      const help = runAt(scriptDir, script, ['--help'], dir)
       assert.equal(help.code, 0)
       assert.match(help.out, /^Usage: /u)
       assert.match(help.out, /Exit codes:/u)
-      const bad = run(script, ['--definitely-not-a-flag'], dir)
+      const bad = runAt(scriptDir, script, ['--definitely-not-a-flag'], dir)
       assert.equal(bad.code, 2)
       assert.match(bad.err, /unknown argument/u)
     })
 
     it(`${script} carries the version header and prints it with --version`, (t) => {
       const dir = sandbox(t)
-      assert.equal(readFileSync(join(SCRIPTS, script), 'utf8').split('\n')[1], '// sustainable-engineering v1.0.0')
-      const version = run(script, ['--version'], dir)
-      assert.equal(version.code, 0)
-      assert.match(version.out, /\(sustainable-engineering\) 1\.0\.0/u)
+      assert.equal(readFileSync(join(scriptDir, script), 'utf8').split('\n')[1], `// ${skill} v${version}`)
+      const printed = runAt(scriptDir, script, ['--version'], dir)
+      assert.equal(printed.code, 0)
+      assert.match(printed.out, new RegExp(`\\(${skill}\\) ${version.replaceAll('.', '\\.')}`, 'u'))
     })
   }
 })
@@ -142,9 +156,108 @@ describe('verify-doc-budgets', () => {
   it('accepts the shipped manifest template once the listed files exist', (t) => {
     const dir = sandbox(t)
     const template = JSON.parse(readFileSync(join(TEMPLATES, 'doc-budgets.manifest.json'), 'utf8'))
-    for (const path of Object.keys(template).filter(key => !key.startsWith('//') && !key.startsWith('$'))) write(dir, path, 'short\n')
+    for (const path of Object.keys(template).filter(key => !key.startsWith('//') && !key.startsWith('$') && !/[*?{}]/u.test(key))) write(dir, path, 'short\n')
     write(dir, MANIFEST, JSON.stringify(template))
     assert.equal(run('verify-doc-budgets.mjs', [], dir).code, 0)
+  })
+
+  describe('glob default ceilings', () => {
+    it('applies lowest matching glob, lets exact paths override, counts raw matches before overrides, and prints source in --list', (t) => {
+      const dir = sandbox(t)
+      write(dir, 'AGENTS.md', 'one two three four five six seven\n')
+      write(dir, 'docs/guide.md', 'one two three\n')
+      write(dir, 'docs/deep/spec.md', 'one two\n')
+      manifest(dir, {
+        'AGENTS.md': 10,
+        '**/AGENTS.md': 5,
+        'docs/**/*.md': 6,
+        'docs/deep/*.md': 4,
+      })
+      const ok = run('verify-doc-budgets.mjs', [], dir)
+      assert.equal(ok.code, 0, ok.err)
+      assert.match(ok.out, /3 budgeted document\(s\) within ceiling/u)
+
+      const listed = run('verify-doc-budgets.mjs', ['--list'], dir)
+      assert.equal(listed.code, 0, listed.err)
+      assert.match(listed.out, /docs\/guide\.md \(via docs\/\*\*\/\*\.md\)/u)
+      assert.match(listed.out, /docs\/deep\/spec\.md \(via docs\/deep\/\*\.md\)/u)
+
+      // Negative control: lowest matching glob (4, not 6) catches a 5-word file
+      write(dir, 'docs/deep/spec.md', 'one two three four five\n')
+      const over = run('verify-doc-budgets.mjs', [], dir)
+      assert.equal(over.code, 1)
+      assert.match(over.err, /docs\/deep\/spec\.md: 5 words exceeds the 4-word ceiling \(via docs\/deep\/\*\.md\)/u)
+    })
+
+    it('budgets live notes via brace globs while allowing an exact legacy exception', (t) => {
+      const dir = sandbox(t)
+      write(dir, '.agents/notes/implemented/process/2026-01-01-legacy.md', 'word '.repeat(20))
+      write(dir, '.agents/notes/proposed/feature/2026-02-01-new.md', 'word '.repeat(5))
+      write(dir, '.agents/notes/archived/process/2025-01-01-old.md', 'word '.repeat(50))
+      manifest(dir, {
+        '.agents/notes/{proposed,implemented}/**/*.md': 10,
+        '.agents/notes/implemented/process/2026-01-01-legacy.md': 25,
+      })
+      assert.equal(run('verify-doc-budgets.mjs', [], dir).code, 0)
+      write(dir, '.agents/notes/proposed/feature/2026-02-01-new.md', 'word '.repeat(12))
+      const over = run('verify-doc-budgets.mjs', [], dir)
+      assert.equal(over.code, 1)
+      assert.match(over.err, /2026-02-01-new\.md: 12 words exceeds the 10-word ceiling/u)
+    })
+
+    it('negative control: empty globs and malformed glob syntax exit 2', (t) => {
+      const dir = sandbox(t)
+      write(dir, 'AGENTS.md', 'short\n')
+      manifest(dir, { 'AGENTS.md': 10, 'docs/**/*.md': 100 })
+      const empty = run('verify-doc-budgets.mjs', [], dir)
+      assert.equal(empty.code, 2)
+      assert.match(empty.err, /glob matches no files/u)
+
+      for (const bad of ['docs/{a,b.md', 'docs/{a,{b,c}}.md', 'docs/a}.md', 'docs/{a,}.md']) {
+        manifest(dir, { [bad]: 10 })
+        assert.equal(run('verify-doc-budgets.mjs', [], dir).code, 2, `expected exit 2 for ${bad}`)
+      }
+    })
+
+    it('canonicalizes relative exact paths so ./AGENTS.md overrides globs and rejects duplicate canonical aliases', (t) => {
+      const dir = sandbox(t)
+      write(dir, 'AGENTS.md', 'one two three four five six seven\n')
+      write(dir, 'docs/guide.md', 'one two three four five six\n')
+      write(dir, 'docs/spec.md', 'one two three four five six\n')
+      manifest(dir, {
+        './AGENTS.md': 10,
+        '**/AGENTS.md': 5,
+        'docs/./guide.md': 8,
+        'docs//spec.md': 8,
+        'docs/**/*.md': 4,
+      })
+      const ok = run('verify-doc-budgets.mjs', [], dir)
+      assert.equal(ok.code, 0, ok.err)
+
+      // Negative control: conflicting canonical aliases in the same manifest exit 2
+      manifest(dir, { './AGENTS.md': 10, 'AGENTS.md': 12 })
+      const dup = run('verify-doc-budgets.mjs', [], dir)
+      assert.equal(dup.code, 2)
+      assert.match(dup.err, /duplicates canonical manifest path/u)
+    })
+
+    it('turns unreadable directory scan errors into exit 2 instead of a stack trace', (t) => {
+      if (process.platform === 'win32' || process.getuid?.() === 0) return t.skip('chmod 000 requires non-root POSIX')
+      const dir = sandbox(t)
+      write(dir, 'AGENTS.md', 'short\n')
+      const locked = join(dir, 'protected')
+      mkdirSync(locked, { recursive: true })
+      chmodSync(locked, 0o000)
+      try {
+        manifest(dir, { 'AGENTS.md': 10, '**/AGENTS.md': 5 })
+        const res = run('verify-doc-budgets.mjs', [], dir)
+        assert.equal(res.code, 2)
+        assert.match(res.err, /cannot scan directory/u)
+        assert.doesNotMatch(res.err, /\n\s+at /u)
+      } finally {
+        chmodSync(locked, 0o755)
+      }
+    })
   })
 
   describe('--base ceiling guard', () => {
@@ -208,6 +321,43 @@ describe('verify-doc-budgets', () => {
       const result = run('verify-doc-budgets.mjs', ['--base', 'HEAD'], plain)
       assert.equal(result.code, 2)
       assert.match(result.err, /not one|Git work tree/u)
+    })
+
+    it('guards glob effective ceilings: catches new-file looser exact overrides, raised/removed globs, and lets deleted glob files pass', (t) => {
+      const dir = sandbox(t)
+      write(dir, 'AGENTS.md', 'one two\n')
+      write(dir, 'docs/a.md', 'one two\n')
+      write(dir, 'docs/b.md', 'one two\n')
+      manifest(dir, { 'AGENTS.md': 10, 'docs/**/*.md': 20 })
+      git(dir, 'init', '-q')
+      commitAll(dir, 'seed globs')
+
+      // Deleting a glob-covered file (while another remains) and adding a tighter exact override both pass
+      unlinkSync(join(dir, 'docs/b.md'))
+      write(dir, 'docs/c.md', 'one two\n')
+      manifest(dir, { 'AGENTS.md': 10, 'docs/**/*.md': 20, 'docs/c.md': 15 })
+      assert.equal(run('verify-doc-budgets.mjs', ['--base', 'HEAD'], dir).code, 0)
+
+      // Negative control: adding a new file with an exact override looser than base glob fails!
+      write(dir, 'docs/new.md', 'one two three\n')
+      manifest(dir, { 'AGENTS.md': 10, 'docs/**/*.md': 20, 'docs/new.md': 60 })
+      const bypass = run('verify-doc-budgets.mjs', ['--base', 'HEAD'], dir)
+      assert.equal(bypass.code, 1)
+      assert.match(bypass.err, /docs\/new\.md: effective ceiling rose from 20 \(via docs\/\*\*\/\*\.md\) to 60 \(via docs\/new\.md\)/u)
+
+      // --allow-ceiling-change waives policy change only when files are within ceiling
+      assert.equal(run('verify-doc-budgets.mjs', ['--base', 'HEAD', '--allow-ceiling-change'], dir).code, 0)
+      write(dir, 'docs/new.md', 'word '.repeat(65))
+      const stillOver = run('verify-doc-budgets.mjs', ['--base', 'HEAD', '--allow-ceiling-change'], dir)
+      assert.equal(stillOver.code, 1)
+      assert.match(stillOver.err, /exceeds the 60-word ceiling/u)
+
+      // Negative control: raising or removing a glob key fails
+      write(dir, 'docs/new.md', 'short\n')
+      manifest(dir, { 'AGENTS.md': 10, 'docs/**/*.md': 30 })
+      assert.equal(run('verify-doc-budgets.mjs', ['--base', 'HEAD'], dir).code, 1)
+      manifest(dir, { 'AGENTS.md': 10, 'docs/a.md': 20 })
+      assert.equal(run('verify-doc-budgets.mjs', ['--base', 'HEAD'], dir).code, 1)
     })
   })
 })
@@ -337,6 +487,60 @@ describe('verify-agent-notes', () => {
     write(dir, `${NOTES}/implemented/process/2026-01-07-inline-comment.md`, hollow('Decision', '<!-- reviewer: keep --> `config/load` is the only loader.'))
     const result = run('verify-agent-notes.mjs', [], dir)
     assert.equal(result.code, 0, result.err)
+  })
+
+  it('supports multi-PR proposals staying proposed until the final slice ships', (t) => {
+    const dir = sandbox(t)
+    write(dir, `${NOTES}/README.md`, '# Agent Notes\n')
+    const proposalPath = `${NOTES}/proposed/architecture/2026-02-01-v2-session-bus.md`
+    write(dir, proposalPath, proposed.replace('Split the worker pool', 'Event bus for v2 sessions'))
+    // Slice 1 ships a separate sub-decision linking the still-proposed parent
+    write(dir, `${NOTES}/implemented/architecture/2026-02-03-binary-frame-header.md`,
+      implemented('Binary frame header for v2 sessions').replace('One read path for configuration.', 'Part of [v2 session bus](../../proposed/architecture/2026-02-01-v2-session-bus.md).'))
+    assert.equal(run('verify-agent-notes.mjs', [], dir).code, 0)
+
+    // Final slice moves the proposal to implemented in present tense
+    unlinkSync(join(dir, proposalPath))
+    write(dir, `${NOTES}/implemented/architecture/2026-02-01-v2-session-bus.md`, implemented('Event bus for v2 sessions'))
+    assert.equal(run('verify-agent-notes.mjs', [], dir).code, 0)
+
+    // Negative control: moving without stripping plan sections still fails
+    write(dir, `${NOTES}/implemented/architecture/2026-02-01-v2-session-bus.md`, `${implemented('Event bus for v2 sessions')}\n## Acceptance criteria\n\nStill unfinished.\n`)
+    const bad = run('verify-agent-notes.mjs', [], dir)
+    assert.equal(bad.code, 1)
+    assert.match(bad.err, /"## Acceptance criteria".*plan language/u)
+  })
+
+  describe('--warn-words', () => {
+    it('warns on oversized live notes (including CJK, translations, comments, and code) while exiting 0 and skipping frozen notes', (t) => {
+      const dir = sandbox(t)
+      notesTree(dir)
+      write(dir, `${NOTES}/archived/architecture/2025-12-01-huge-archive.md`, `${archivedNote('Huge archive')}\n${'word '.repeat(200)}\n`)
+      write(dir, `${NOTES}/rejected/process/2026-02-02-monorepo-split.md`, `${rejectedNote}\n${'word '.repeat(200)}\n`)
+      write(dir, `${NOTES}/implemented/architecture/2026-01-05-one-config-loader.zh.md`, `# Agent Note: 统一配置加载\n\n${'中文'.repeat(60)}\n`)
+      write(dir, `${NOTES}/proposed/feature/2026-02-01-split-worker-pool.md`, `${proposed}\n<!-- ${'hidden '.repeat(40)} -->\n\`\`\`txt\n${'code '.repeat(40)}\n\`\`\`\n`)
+
+      const warned = run('verify-agent-notes.mjs', ['--warn-words', '80'], dir)
+      assert.equal(warned.code, 0, warned.err)
+      assert.match(warned.err, /one-config-loader\.zh\.md: \d+ words exceeds --warn-words 80/u)
+      assert.match(warned.err, /split-worker-pool\.md: \d+ words exceeds --warn-words 80/u)
+      assert.doesNotMatch(warned.err, /huge-archive\.md/u)
+      assert.doesNotMatch(warned.err, /monorepo-split\.md/u)
+
+      const quiet = run('verify-agent-notes.mjs', ['--warn-words', '500'], dir)
+      assert.equal(quiet.code, 0, quiet.err)
+      assert.equal(quiet.err, '')
+    })
+
+    it('negative control: rejects invalid --warn-words values with exit 2', (t) => {
+      const dir = sandbox(t)
+      notesTree(dir)
+      for (const bad of ['0', '-5', '12.5', 'abc', '--base']) {
+        const res = run('verify-agent-notes.mjs', ['--warn-words', bad], dir)
+        assert.equal(res.code, 2, `expected exit 2 for --warn-words ${bad}`)
+      }
+      assert.equal(run('verify-agent-notes.mjs', ['--warn-words'], dir).code, 2)
+    })
   })
 
   describe('--base', () => {
@@ -916,6 +1120,56 @@ describe('verify-md-links', () => {
     assert.equal(check(dir, '--exclude', 'templates/**').code, 0)
   })
 
+  it('default-excludes named sustainable-engineering templates visibly, while keeping inbound targets and unrelated templates checked', (t) => {
+    const dir = sandbox(t)
+    docs(dir)
+    write(dir, 'README.md', '# Project\n\nSee [tpl](skills/sustainable-engineering/templates/AGENTS.md).\n')
+    write(dir, 'skills/sustainable-engineering/templates/AGENTS.md', '[placeholder](docs/missing.md)\n')
+    write(dir, '.agents/skills/sustainable-engineering/templates/docs-AGENTS.md', '[placeholder](../.agents/notes/README.md)\n')
+
+    const walked = check(dir)
+    assert.equal(walked.code, 0, walked.err)
+    assert.match(walked.out, /2 default-excluded template file\(s\)/u)
+
+    git(dir, 'init', '-q')
+    commitAll(dir, 'seed')
+    const listed = check(dir)
+    assert.equal(listed.code, 0, listed.err)
+    assert.match(listed.out, /2 default-excluded template file\(s\)/u)
+
+    const optOut = check(dir, '--no-default-excludes')
+    assert.equal(optOut.code, 1)
+    assert.match(optOut.err, /skills\/sustainable-engineering\/templates\/AGENTS\.md:1:/u)
+    assert.match(optOut.err, /\.agents\/skills\/sustainable-engineering\/templates\/docs-AGENTS\.md:1:/u)
+    assert.equal(check(dir, '--no-default-excludes', '--exclude', '**/templates/**').code, 0)
+  })
+
+  it('negative control: unrelated skill templates, copied root templates, broken inbound links, and template-only scans fail', (t) => {
+    const other = sandbox(t)
+    docs(other)
+    write(other, 'skills/other-skill/templates/AGENTS.md', '[broken](docs/missing.md)\n')
+    assert.equal(check(other).code, 1)
+    assert.match(check(other).err, /skills\/other-skill\/templates\/AGENTS\.md:1:/u)
+
+    const copied = sandbox(t)
+    docs(copied)
+    write(copied, 'AGENTS.md', '[broken](docs/missing.md)\n')
+    assert.equal(check(copied).code, 1)
+    assert.match(check(copied).err, /AGENTS\.md:1:/u)
+
+    const inbound = sandbox(t)
+    write(inbound, 'README.md', '[gone](skills/sustainable-engineering/templates/MISSING.md)\n')
+    assert.equal(check(inbound).code, 1)
+    assert.match(check(inbound).err, /MISSING\.md -> missing/u)
+
+    const onlyTemplates = sandbox(t)
+    write(onlyTemplates, 'skills/sustainable-engineering/templates/AGENTS.md', '[placeholder](docs/missing.md)\n')
+    const empty = check(onlyTemplates)
+    assert.equal(empty.code, 2)
+    assert.match(empty.err, /no Markdown files/u)
+    assert.equal(check(onlyTemplates, '--allow-empty').code, 0)
+  })
+
   it('handles CJK headings with GitHub slugs', (t) => {
     const dir = sandbox(t)
     write(dir, 'README.md', '# 项目\n\n## 为什么会崩掉？\n\n[跳转](#为什么会崩掉)\n')
@@ -1188,9 +1442,343 @@ describe('templates compose into the adoption rungs', () => {
     }
   })
 
-  it('the plugin manifest carries a version', () => {
+  it('the plugin manifest exports both independent skills with valid versions', () => {
     const marketplace = JSON.parse(readFileSync(join(REPO, '.claude-plugin/marketplace.json'), 'utf8'))
-    assert.match(marketplace.plugins[0].version, /^\d+\.\d+\.\d+$/u)
-    assert.ok(existsSync(join(REPO, marketplace.plugins[0].skills[0], 'SKILL.md')))
+    const names = marketplace.plugins.map(p => p.name)
+    assert.deepEqual(names, ['sustainable-engineering', 'doc-stewardship'])
+    for (const plugin of marketplace.plugins) {
+      assert.match(plugin.version, /^\d+\.\d+\.\d+$/u)
+      assert.equal(plugin.skills.length, 1)
+      assert.ok(existsSync(join(REPO, plugin.skills[0], 'SKILL.md')))
+    }
+  })
+})
+
+describe('docs-context (doc-stewardship)', () => {
+  const DEFAULT_MANIFEST = 'scripts/governance/docs-ownership.manifest.json'
+  const seedRepo = (dir) => {
+    write(dir, 'AGENTS.md', '# Root rules\n')
+    write(dir, 'docs/AGENTS.md', '# Doc rules\n')
+    write(dir, 'docs/cli.md', '# CLI\n')
+    write(dir, 'docs/architecture.md', '# Architecture\n')
+    write(dir, 'packages/cli/AGENTS.md', '# CLI subtree rules\n')
+    write(dir, 'packages/cli/src/flags.ts', 'export const verbose = true\n')
+    write(dir, 'packages/cli/src/flags.test.ts', 'test\n')
+    write(dir, 'cmd/server/main.go', 'package main\n')
+    write(dir, 'internal/storage/db.go', 'package storage\n')
+    write(dir, '.agents/notes/implemented/architecture/2026-11-20-cli-errors.md', implemented('Structured CLI errors'))
+    write(dir, DEFAULT_MANIFEST, JSON.stringify({
+      version: 1,
+      roles: {
+        'doc-steward': ['docs/AGENTS.md'],
+      },
+      owners: [
+        {
+          id: 'cli-contract',
+          paths: ['cmd/**', 'packages/cli/src/**'],
+          exclude: ['**/*_test.go', '**/*.test.ts'],
+          docs: ['docs/cli.md'],
+          read: ['.agents/notes/implemented/architecture/2026-11-20-cli-errors.md'],
+        },
+        {
+          id: 'storage-engine',
+          paths: ['internal/storage/**'],
+          docs: ['docs/architecture.md'],
+        },
+      ],
+    }))
+  }
+
+  it('validates the shipped ownership manifest template once referenced files exist', (t) => {
+    const dir = sandbox(t)
+    seedRepo(dir)
+    write(dir, DEFAULT_MANIFEST, readFileSync(join(STEWARD_TEMPLATES, 'docs-ownership.manifest.json'), 'utf8'))
+    const res = runSteward('docs-context.mjs', ['--check'], dir)
+    assert.equal(res.code, 0, res.err)
+    assert.match(res.out, /2 owner\(s\) across 1 manifest\(s\) valid/u)
+  })
+
+  it('--context computes ordered declared minimum context across Go/TS, roles, fragments, prospective files, and unmapped paths', (t) => {
+    const dir = sandbox(t)
+    seedRepo(dir)
+    write(dir, 'docs/shared.md', '# Shared\n')
+    write(dir, 'packages/cli/docs-ownership.json', JSON.stringify({
+      version: 1,
+      roles: { 'doc-steward': ['docs/shared.md'] },
+      owners: [{ id: 'cli-extra', paths: ['packages/cli/src/**'], docs: ['docs/shared.md'] }],
+    }))
+    const res = runSteward('docs-context.mjs', [
+      '--manifest', DEFAULT_MANIFEST,
+      '--manifest', 'packages/*/docs-ownership.json',
+      '--context', 'packages/cli/src/new-command.ts', 'cmd/server/main.go', 'README.md',
+      '--role', 'doc-steward',
+      '--json',
+    ], dir)
+    assert.equal(res.code, 0, res.err)
+    const data = JSON.parse(res.out)
+    assert.equal(data.scope, 'declared-minimum-context')
+    assert.deepEqual(data.unmappedPaths, ['README.md'])
+    assert.deepEqual(data.warnings, [])
+    // Root AGENTS -> docs/AGENTS.md -> packages/cli/AGENTS.md -> owner docs -> role reads -> pinned rationale
+    const paths = data.readList.map(item => item.path)
+    assert.equal(paths[0], 'AGENTS.md')
+    assert.ok(paths.indexOf('AGENTS.md') < paths.indexOf('packages/cli/AGENTS.md'))
+    assert.ok(paths.indexOf('packages/cli/AGENTS.md') < paths.indexOf('docs/cli.md'))
+    assert.ok(paths.includes('docs/shared.md'))
+    assert.ok(paths.includes('.agents/notes/implemented/architecture/2026-11-20-cli-errors.md'))
+
+    // Missing root AGENTS emits a visible warning without failing
+    unlinkSync(join(dir, 'AGENTS.md'))
+    const warned = runSteward('docs-context.mjs', ['--context', 'cmd/server/main.go'], dir)
+    assert.equal(warned.code, 0, warned.err)
+    assert.match(warned.out, /warning: root AGENTS\.md not found/u)
+  })
+
+  it('negative control: missing targets exit 1; invalid schema, duplicate ids, empty scopes, and unknown roles exit 2', (t) => {
+    const dir = sandbox(t)
+    seedRepo(dir)
+    unlinkSync(join(dir, 'docs/cli.md'))
+    const missing = runSteward('docs-context.mjs', ['--check'], dir)
+    assert.equal(missing.code, 1)
+    assert.match(missing.err, /missing doc "docs\/cli\.md"/u)
+
+    write(dir, 'docs/cli.md', '# CLI\n')
+    assert.equal(runSteward('docs-context.mjs', ['--context', 'cmd/server/main.go', '--role', 'ghost'], dir).code, 2)
+    assert.equal(runSteward('docs-context.mjs', [], dir).code, 2)
+    assert.equal(runSteward('docs-context.mjs', ['--check', '--context', 'cmd/server/main.go'], dir).code, 2)
+    assert.equal(runSteward('docs-context.mjs', ['--check', '--role', 'doc-steward'], dir).code, 2)
+
+    // Empty owner scope fails unless allowEmpty: true
+    write(dir, 'packages/opt/docs-ownership.json', JSON.stringify({
+      version: 1,
+      owners: [{ id: 'optional-pkg', paths: ['packages/opt/src/**'], docs: ['docs/architecture.md'] }],
+    }))
+    assert.equal(runSteward('docs-context.mjs', ['--manifest', 'packages/opt/docs-ownership.json', '--check'], dir).code, 2)
+    write(dir, 'packages/opt/docs-ownership.json', JSON.stringify({
+      version: 1,
+      owners: [{ id: 'optional-pkg', paths: ['packages/opt/src/**'], docs: ['docs/architecture.md'], allowEmpty: true }],
+    }))
+    const allowed = runSteward('docs-context.mjs', ['--manifest', 'packages/opt/docs-ownership.json', '--check'], dir)
+    assert.equal(allowed.code, 0, allowed.err)
+    assert.match(allowed.out, /allowEmpty/u)
+
+    // Duplicate owner id across fragments exits 2
+    write(dir, 'packages/dup/docs-ownership.json', JSON.stringify({
+      version: 1,
+      owners: [{ id: 'cli-contract', paths: ['cmd/**'], docs: ['docs/cli.md'] }],
+    }))
+    const dup = runSteward('docs-context.mjs', ['--manifest', DEFAULT_MANIFEST, '--manifest', 'packages/dup/docs-ownership.json', '--check'], dir)
+    assert.equal(dup.code, 2)
+    assert.match(dup.err, /duplicate owner id "cli-contract"/u)
+
+    // Invalid schema / escaping path exits 2
+    write(dir, 'bad.json', JSON.stringify({ version: 2, owners: [{ id: 'x', paths: ['a'], docs: ['b'] }] }))
+    assert.equal(runSteward('docs-context.mjs', ['--manifest', 'bad.json', '--check'], dir).code, 2)
+    write(dir, 'bad.json', JSON.stringify({ version: 1, owners: [{ id: 'x', paths: ['../escape/**'], docs: ['docs/cli.md'] }] }))
+    assert.equal(runSteward('docs-context.mjs', ['--manifest', 'bad.json', '--check'], dir).code, 2)
+  })
+
+  describe('--base advisory diff', () => {
+    it('renders ordered declared context and role reads in default text mode (including zero-change diffs) and preserves base-only subtree instructions', (t) => {
+      const dir = sandbox(t)
+      write(dir, 'AGENTS.md', '# Root\n')
+      write(dir, 'src/AGENTS.md', '# Src\n')
+      write(dir, 'src/a.ts', 'export const a = 1\n')
+      write(dir, 'other/b.ts', 'export const b = 1\n')
+      write(dir, 'legacy-docs/AGENTS.md', '# Legacy docs rules\n')
+      write(dir, 'legacy-docs/api.md', '# Legacy API\n')
+      write(dir, 'legacy-notes/AGENTS.md', '# Legacy notes rules\n')
+      write(dir, 'legacy-notes/why.md', '# Why\n')
+      write(dir, 'docs/other.md', '# Other\n')
+      write(dir, 'role/guide.md', '# Role guide\n')
+      write(dir, DEFAULT_MANIFEST, JSON.stringify({
+        version: 1,
+        roles: { steward: ['role/guide.md'] },
+        owners: [
+          { id: 'old', paths: ['src/**'], docs: ['legacy-docs/api.md'], read: ['legacy-notes/why.md'] },
+          { id: 'other', paths: ['other/**'], docs: ['docs/other.md'] },
+        ],
+      }))
+      git(dir, 'init', '-q')
+      commitAll(dir, 'seed')
+
+      // Zero-change diff still prints root AGENTS and role read in default text output
+      const clean = runSteward('docs-context.mjs', ['--base', 'HEAD', '--role', 'steward'], dir)
+      assert.equal(clean.code, 0, clean.err)
+      assert.match(clean.out, /\[instructions\] AGENTS\.md/u)
+      assert.match(clean.out, /\[role-read\] role\/guide\.md/u)
+
+      // Edit src/a.ts: text output renders root, src/AGENTS, legacy-docs/AGENTS, legacy-notes/AGENTS, owner doc, role guide, rationale
+      write(dir, 'src/a.ts', 'export const a = 2\n')
+      const textDiff = runSteward('docs-context.mjs', ['--base', 'HEAD', '--role', 'steward'], dir)
+      assert.equal(textDiff.code, 0, textDiff.err)
+      assert.ok(textDiff.out.indexOf('[instructions] AGENTS.md') !== -1)
+      assert.ok(textDiff.out.indexOf('[instructions] src/AGENTS.md') < textDiff.out.indexOf('[owner-doc] legacy-docs/api.md'))
+      assert.ok(textDiff.out.indexOf('[role-read] role/guide.md') !== -1)
+
+      // Remove owner 'old' from current manifest: JSON and text declaredContext STILL include legacy-docs/api.md, legacy-notes/why.md, and both subtree AGENTS.md
+      write(dir, DEFAULT_MANIFEST, JSON.stringify({
+        version: 1,
+        roles: { steward: ['role/guide.md'] },
+        owners: [{ id: 'other', paths: ['other/**'], docs: ['docs/other.md'] }],
+      }))
+      const removedJson = runSteward('docs-context.mjs', ['--base', 'HEAD', '--role', 'steward', '--json'], dir)
+      assert.equal(removedJson.code, 0, removedJson.err)
+      const data = JSON.parse(removedJson.out)
+      const ctxPaths = data.declaredContext.map(item => item.path)
+      assert.ok(ctxPaths.includes('legacy-docs/AGENTS.md'))
+      assert.ok(ctxPaths.includes('legacy-notes/AGENTS.md'))
+      assert.ok(ctxPaths.includes('legacy-docs/api.md'))
+      assert.ok(ctxPaths.includes('legacy-notes/why.md'))
+      assert.ok(ctxPaths.includes('role/guide.md'))
+
+      // Intentionally deleted base-only target does not cause exit 1
+      unlinkSync(join(dir, 'legacy-docs/api.md'))
+      const deletedBaseDoc = runSteward('docs-context.mjs', ['--base', 'HEAD', '--json'], dir)
+      assert.equal(deletedBaseDoc.code, 0, deletedBaseDoc.err)
+      const removedOwner = JSON.parse(deletedBaseDoc.out).affectedOwners.find(o => o.id === 'old')
+      assert.equal(removedOwner.reviewCandidates[0].status, 'base-only-missing')
+    })
+
+    it('supports deleted sole manifest and deleted explicit/glob fragments in --base while still failing selectors missing on both sides', (t) => {
+      const dir = sandbox(t)
+      seedRepo(dir)
+      write(dir, 'packages/cli/docs-ownership.json', JSON.stringify({
+        version: 1,
+        owners: [{ id: 'cli-frag', paths: ['packages/cli/src/**'], docs: ['docs/cli.md'] }],
+      }))
+      git(dir, 'init', '-q')
+      commitAll(dir, 'seed manifests')
+
+      // Delete sole default manifest and edit owned source -> exit 0 with removed owner
+      unlinkSync(join(dir, DEFAULT_MANIFEST))
+      write(dir, 'cmd/server/main.go', 'package main // changed\n')
+      const soleDeleted = runSteward('docs-context.mjs', ['--base', 'HEAD', '--json'], dir)
+      assert.equal(soleDeleted.code, 0, soleDeleted.err)
+      const soleData = JSON.parse(soleDeleted.out)
+      assert.ok(soleData.affectedOwners.some(o => o.id === 'cli-contract' && o.mappingStatus === 'removed'))
+
+      // Delete last glob-matched fragment and edit its owned source -> exit 0 with removed owner
+      unlinkSync(join(dir, 'packages/cli/docs-ownership.json'))
+      write(dir, 'packages/cli/src/flags.ts', 'export const verbose = false\n')
+      const globDeleted = runSteward('docs-context.mjs', ['--manifest', 'packages/*/docs-ownership.json', '--base', 'HEAD', '--json'], dir)
+      assert.equal(globDeleted.code, 0, globDeleted.err)
+      assert.ok(JSON.parse(globDeleted.out).affectedOwners.some(o => o.id === 'cli-frag' && o.mappingStatus === 'removed'))
+
+      // Negative control: selector missing at BOTH base and current exits 2
+      assert.equal(runSteward('docs-context.mjs', ['--manifest', 'never-existed.json', '--base', 'HEAD'], dir).code, 2)
+    })
+
+    it('reports untouched and whitespace-touched docs as review candidates (exit 0), handles actual git mv renames, git rm deletes, spaces, and untracked files', (t) => {
+      const dir = sandbox(t)
+      seedRepo(dir)
+      write(dir, 'cmd/server/my tool.go', 'package main\n')
+      write(dir, 'internal/storage/old.go', 'package storage\n')
+      git(dir, 'init', '-q')
+      commitAll(dir, 'seed')
+
+      // Real staged rename with space, real delete, whitespace-touched doc, untracked file
+      git(dir, 'mv', 'cmd/server/my tool.go', 'cmd/server/renamed tool.go')
+      git(dir, 'rm', '-q', 'internal/storage/old.go')
+      write(dir, 'docs/cli.md', '# CLI \n')
+      write(dir, 'internal/storage/untracked file.go', 'package storage\n')
+      write(dir, 'README.md', '# Unmapped\n')
+
+      const res = runSteward('docs-context.mjs', ['--base', 'HEAD', '--json'], dir)
+      assert.equal(res.code, 0, res.err)
+      const data = JSON.parse(res.out)
+      assert.equal(data.firstAdoption, false)
+      assert.ok(data.changedPaths.includes('cmd/server/my tool.go'))
+      assert.ok(data.changedPaths.includes('cmd/server/renamed tool.go'))
+      assert.ok(data.changedPaths.includes('internal/storage/old.go'))
+      assert.ok(data.changedPaths.includes('internal/storage/untracked file.go'))
+      assert.ok(data.unmappedPaths.includes('README.md'))
+
+      const cli = data.affectedOwners.find(o => o.id === 'cli-contract')
+      assert.ok(cli)
+      assert.equal(cli.reviewCandidates[0].path, 'docs/cli.md')
+      assert.equal(cli.reviewCandidates[0].touched, true, 'whitespace-touched doc stays a review candidate')
+
+      const storage = data.affectedOwners.find(o => o.id === 'storage-engine')
+      assert.ok(storage)
+      assert.equal(storage.reviewCandidates[0].touched, false)
+    })
+
+    it('reports first adoption cleanly, compares against merge-base on divergent branches, and rejects bad Git refs with exit 2', (t) => {
+      const dir = sandbox(t)
+      seedRepo(dir)
+      unlinkSync(join(dir, DEFAULT_MANIFEST))
+      git(dir, 'init', '-q')
+      commitAll(dir, 'before manifest')
+
+      write(dir, DEFAULT_MANIFEST, readFileSync(join(STEWARD_TEMPLATES, 'docs-ownership.manifest.json'), 'utf8'))
+      write(dir, 'cmd/server/main.go', 'package main // v2\n')
+      const first = runSteward('docs-context.mjs', ['--base', 'HEAD', '--json'], dir)
+      assert.equal(first.code, 0, first.err)
+      assert.equal(JSON.parse(first.out).firstAdoption, true)
+
+      // Divergent branch: main advances on storage while topic only touches cli
+      commitAll(dir, 'adopt manifest')
+      git(dir, 'checkout', '-q', '-b', 'topic')
+      write(dir, 'cmd/server/main.go', 'package main // topic\n')
+      commitAll(dir, 'topic cli change')
+      git(dir, 'checkout', '-q', 'main')
+      write(dir, 'internal/storage/db.go', 'package storage // upstream\n')
+      commitAll(dir, 'main storage change')
+      git(dir, 'checkout', '-q', 'topic')
+      const stale = runSteward('docs-context.mjs', ['--base', 'main', '--json'], dir)
+      assert.equal(stale.code, 0, stale.err)
+      const staleData = JSON.parse(stale.out)
+      assert.deepEqual(staleData.affectedOwners.map(o => o.id), ['cli-contract'])
+      assert.ok(!staleData.changedPaths.includes('internal/storage/db.go'))
+
+      // Bad ref and non-git dir exit 2
+      assert.equal(runSteward('docs-context.mjs', ['--base', 'no-such-ref'], dir).code, 2)
+      const plain = sandbox(t)
+      seedRepo(plain)
+      assert.equal(runSteward('docs-context.mjs', ['--base', 'HEAD'], plain).code, 2)
+    })
+  })
+
+  it('turns unreadable directory scan errors into exit 2 instead of a stack trace', (t) => {
+    if (process.platform === 'win32' || process.getuid?.() === 0) return t.skip('chmod 000 requires non-root POSIX')
+    const dir = sandbox(t)
+    seedRepo(dir)
+    const locked = join(dir, 'protected')
+    mkdirSync(locked, { recursive: true })
+    chmodSync(locked, 0o000)
+    try {
+      const res = runSteward('docs-context.mjs', ['--check'], dir)
+      assert.equal(res.code, 2)
+      assert.match(res.err, /cannot scan directory/u)
+      assert.doesNotMatch(res.err, /\n\s+at /u)
+    } finally {
+      chmodSync(locked, 0o755)
+    }
+  })
+
+  it('standalone independence: copied doc-stewardship works without sustainable-engineering and has no cross-skill relative links', (t) => {
+    const dir = sandbox(t)
+    // Copy only skills/doc-stewardship into a clean temp workspace
+    const copyTree = (src, dest) => {
+      mkdirSync(dest, { recursive: true })
+      for (const entry of readdirSync(src, { withFileTypes: true })) {
+        const from = join(src, entry.name)
+        const to = join(dest, entry.name)
+        if (entry.isDirectory()) copyTree(from, to)
+        else copyFileSync(from, to)
+      }
+    }
+    copyTree(resolve(REPO, 'skills/doc-stewardship'), join(dir, 'skills/doc-stewardship'))
+    for (const rel of ['SKILL.md', 'references/stewardship-workflows.md', 'references/ownership-routing.md']) {
+      const text = readFileSync(join(dir, 'skills/doc-stewardship', rel), 'utf8')
+      assert.doesNotMatch(text, /\.\.\/sustainable-engineering/u, `${rel} must not link to sibling skill`)
+    }
+    seedRepo(dir)
+    const standalone = spawnSync(process.execPath, [join(dir, 'skills/doc-stewardship/scripts/docs-context.mjs'), '--check'], { cwd: dir, encoding: 'utf8', timeout: TIMEOUT })
+    assert.equal(standalone.status, 0, standalone.stderr)
+    // All links inside skills/doc-stewardship resolve in isolation too
+    const links = run('verify-md-links.mjs', ['--root', join(dir, 'skills/doc-stewardship')], dir)
+    assert.equal(links.code, 0, links.err)
   })
 })

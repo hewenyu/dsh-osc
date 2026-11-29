@@ -26,6 +26,14 @@ Checklists for workflow C: reviewing one change, and auditing a whole repository
 | Budget compliance | A standing rule silently deleted to stay under a word ceiling; a relocated rule that left no link; a raised ceiling without a justification |
 | Prose | Reasoning transcripts in comments, history in current-state docs, restated catalogs, metaphors instead of exact names |
 
+### Evidence grades for findings
+
+Label every review or audit finding with what actually supports it; never present a static guess as a confirmed bug:
+
+- **`reproduced`** — observed failing behavior with exact input, environment, and command.
+- **`verified`** — the named test, check, or observation directly proves the stated claim.
+- **`static lead`** — path/line and an untested hypothesis from reading code; hand off for reproduction before asserting runtime breakage.
+
 ### Questions that find what checklists miss
 
 - What is the required behavior behind each new option, field, adapter, state machine, or compatibility path? Which current consumer needs it?
@@ -41,7 +49,7 @@ Score each row 0 (absent), 1 (partial), 2 (enforced by a check). Totals: under 8
 |---|---|---|
 | 1 | Root `AGENTS.md` exists, dense, links its homes | Read it; word count; lines without links that need them |
 | 2 | `CLAUDE.md` and other agent filenames delegate to `AGENTS.md` | `cat CLAUDE.md` (`@AGENTS.md`) |
-| 3 | Facts and rationale separated | `rg -n -i -e 'we decided' -e 'we chose' -e previously -e 'no longer' docs/` |
+| 3 | Facts and rationale separated | Candidate search (review manually, not a word blacklist; skip `docs/postmortem/` and changelogs): `rg -n -i -e 'we decided' -e 'we chose' -e previously -e 'no longer' -e '以前' -e '计划' -e '已实现' docs/` |
 | 4 | Agent Notes exist with alternatives | `verify-agent-notes.mjs`; count notes per class |
 | 5 | No central index file | `find . -iname 'INDEX.md' -not -path '*/node_modules/*'` |
 | 6 | Word budgets on standing docs | `verify-doc-budgets.mjs --list` |

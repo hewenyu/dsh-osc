@@ -58,7 +58,7 @@ Use when a repository has no `AGENTS.md`, or has one that grew into a wall. Most
 3. **Separate faces.** Moves, renames, and formatting go in their own commit or PR; behavior changes go in the next.
 4. **Write evidence first where possible.** A test through the real entry path that fails without the change; mock only network, clock, or model boundaries.
 5. **Implement.** Keep comments to non-obvious contracts.
-6. **Update in the same change:** module README or `docs/` for changed behavior; the owning note (move `proposed/` to `implemented/` and rewrite in present tense); the `AGENTS.md` line if a standing rule changed.
+6. **Update in the same change:** module README or `docs/` for changed behavior; the owning note (move a `proposed/` note to `implemented/` in present tense once its stated scope ships); the `AGENTS.md` line if a standing rule changed.
 7. **Verify narrowly, report honestly.** Run the narrowest checks that cover the changed paths plus the governance scripts; show each new guard failing on an invalid case; report only commands actually run. CI owns the exhaustive matrix.
 
 ## Workflow C: review a change or audit a repository
@@ -80,12 +80,12 @@ Zero-dependency Node.js (>= 18) scripts. Run them from this skill's directory wi
 
 | Script | Enforces |
 |---|---|
-| [verify-doc-budgets.mjs](scripts/verify-doc-budgets.mjs) | Word ceilings; CJK characters count as words; `--base` fails a raised ceiling |
-| [verify-agent-notes.mjs](scripts/verify-agent-notes.mjs) | Note paths, status, non-empty required sections, no index; `--base` freezes `archived/` and `rejected/` |
+| [verify-doc-budgets.mjs](scripts/verify-doc-budgets.mjs) | Word ceilings (exact & glob defaults, CJK-aware); `--base` fails raised or loosened effective ceilings |
+| [verify-agent-notes.mjs](scripts/verify-agent-notes.mjs) | Note paths, status, non-empty sections, no index, optional `--warn-words`; `--base` freezes `archived/` and `rejected/` |
 | [ratchet-baseline.mjs](scripts/ratchet-baseline.mjs) | Fingerprinted legacy baseline for regex or linter findings; `--base` fails loosening; no add command |
-| [verify-md-links.mjs](scripts/verify-md-links.mjs) | Relative Markdown links and heading anchors resolve |
+| [verify-md-links.mjs](scripts/verify-md-links.mjs) | Relative Markdown links and heading anchors resolve (default-skips packaged starter templates) |
 
-Templates in [templates/](templates/): root and docs `AGENTS.md`, notes README, note lifecycles, postmortem, budget manifest, ratchet config, hooks, CI workflow, CODEOWNERS, PR template.
+Templates in [templates/](templates/): root and docs `AGENTS.md`, notes README, note lifecycles, postmortem, budget manifest, ratchet config, hooks, CI workflow, CODEOWNERS, PR template. For recurring small-model doc sync and path-to-doc context routing, install the optional companion skill `doc-stewardship`.
 
 ## References
 
