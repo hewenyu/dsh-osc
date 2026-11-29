@@ -121,23 +121,41 @@ function parseArgs(argv) {
   return options
 }
 
+function canonicalizeKey(rawKey) {
+  if (rawKey.length === 0 || isAbsolute(rawKey) || rawKey.startsWith('/') || rawKey.includes('\\')) {
+    throw new UsageError(`${rawKey}: manifest paths must be relative forward-slash paths inside --root`)
+  }
+  const segments = rawKey.split('/')
+  if (segments.includes('..')) {
+    throw new UsageError(`${rawKey}: manifest paths must be relative forward-slash paths inside --root`)
+  }
+  const canonical = segments.filter(seg => seg.length > 0 && seg !== '.').join('/')
+  if (canonical.length === 0) throw new UsageError(`${rawKey}: invalid manifest path`)
+  return canonical
+}
+
 /** Validate a parsed manifest and split exact paths from glob defaults. */
 function buildManifest(value, what) {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     throw new UsageError(`${what} must be a JSON object mapping paths to ceilings`)
   }
-  const entries = Object.entries(value).filter(([key]) => !key.startsWith('//') && !key.startsWith('$'))
-  if (entries.length === 0) throw new UsageError(`${what} lists no documents`)
+  const rawEntries = Object.entries(value).filter(([key]) => !key.startsWith('//') && !key.startsWith('$'))
+  if (rawEntries.length === 0) throw new UsageError(`${what} lists no documents`)
+  const entries = []
   const exact = new Map()
   const globs = []
   const byKey = new Map()
-  for (const [key, ceiling] of entries) {
+  const seenOrigin = new Map()
+  for (const [rawKey, ceiling] of rawEntries) {
     if (!Number.isSafeInteger(ceiling) || ceiling <= 0) {
-      throw new UsageError(`${key}: ceiling must be a positive integer, got ${JSON.stringify(ceiling)}`)
+      throw new UsageError(`${rawKey}: ceiling must be a positive integer, got ${JSON.stringify(ceiling)}`)
     }
-    if (key.length === 0 || isAbsolute(key) || key.startsWith('/') || key.includes('\\') || key.split('/').includes('..')) {
-      throw new UsageError(`${key}: manifest paths must be relative forward-slash paths inside --root`)
+    const key = canonicalizeKey(rawKey)
+    if (seenOrigin.has(key)) {
+      throw new UsageError(`${rawKey}: duplicates canonical manifest path "${key}" (already declared as "${seenOrigin.get(key)}")`)
     }
+    seenOrigin.set(key, rawKey)
+    entries.push([key, ceiling])
     byKey.set(key, ceiling)
     if (GLOB_META.test(key)) {
       globs.push({ pattern: key, ceiling, regex: compileGlob(key) })
@@ -199,13 +217,28 @@ function listRegularFiles(root) {
     } catch (error) {
       throw new UsageError(`git ls-files failed: ${String(error.stderr || error.message).trim()}`)
     }
-    return output.split('\0')
-      .filter(path => path.length > 0 && lstatSync(join(root, path), { throwIfNoEntry: false })?.isFile())
-      .sort()
+    const files = []
+    for (const path of output.split('\0')) {
+      if (!path) continue
+      let stat
+      try {
+        stat = lstatSync(join(root, path), { throwIfNoEntry: false })
+      } catch (error) {
+        throw new UsageError(`cannot stat ${path}: ${error.message}`)
+      }
+      if (stat?.isFile()) files.push(path)
+    }
+    return files.sort()
   }
   const files = []
   const walk = (dir) => {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    let entries
+    try {
+      entries = readdirSync(dir, { withFileTypes: true })
+    } catch (error) {
+      throw new UsageError(`cannot scan directory ${relative(root, dir) || '.'}: ${error.message}`)
+    }
+    for (const entry of entries) {
       if (entry.name === '.git' || entry.name === 'node_modules') continue
       const full = join(dir, entry.name)
       if (entry.isDirectory()) walk(full)

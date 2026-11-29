@@ -218,6 +218,46 @@ describe('verify-doc-budgets', () => {
         assert.equal(run('verify-doc-budgets.mjs', [], dir).code, 2, `expected exit 2 for ${bad}`)
       }
     })
+
+    it('canonicalizes relative exact paths so ./AGENTS.md overrides globs and rejects duplicate canonical aliases', (t) => {
+      const dir = sandbox(t)
+      write(dir, 'AGENTS.md', 'one two three four five six seven\n')
+      write(dir, 'docs/guide.md', 'one two three four five six\n')
+      write(dir, 'docs/spec.md', 'one two three four five six\n')
+      manifest(dir, {
+        './AGENTS.md': 10,
+        '**/AGENTS.md': 5,
+        'docs/./guide.md': 8,
+        'docs//spec.md': 8,
+        'docs/**/*.md': 4,
+      })
+      const ok = run('verify-doc-budgets.mjs', [], dir)
+      assert.equal(ok.code, 0, ok.err)
+
+      // Negative control: conflicting canonical aliases in the same manifest exit 2
+      manifest(dir, { './AGENTS.md': 10, 'AGENTS.md': 12 })
+      const dup = run('verify-doc-budgets.mjs', [], dir)
+      assert.equal(dup.code, 2)
+      assert.match(dup.err, /duplicates canonical manifest path/u)
+    })
+
+    it('turns unreadable directory scan errors into exit 2 instead of a stack trace', (t) => {
+      if (process.platform === 'win32' || process.getuid?.() === 0) return t.skip('chmod 000 requires non-root POSIX')
+      const dir = sandbox(t)
+      write(dir, 'AGENTS.md', 'short\n')
+      const locked = join(dir, 'protected')
+      mkdirSync(locked, { recursive: true })
+      chmodSync(locked, 0o000)
+      try {
+        manifest(dir, { 'AGENTS.md': 10, '**/AGENTS.md': 5 })
+        const res = run('verify-doc-budgets.mjs', [], dir)
+        assert.equal(res.code, 2)
+        assert.match(res.err, /cannot scan directory/u)
+        assert.doesNotMatch(res.err, /\n\s+at /u)
+      } finally {
+        chmodSync(locked, 0o755)
+      }
+    })
   })
 
   describe('--base ceiling guard', () => {
@@ -1539,36 +1579,119 @@ describe('docs-context (doc-stewardship)', () => {
   })
 
   describe('--base advisory diff', () => {
-    it('reports untouched and whitespace-touched docs as review candidates (exit 0), handles spaces, deletes, renames, untracked, and base-manifest removals', (t) => {
+    it('renders ordered declared context and role reads in default text mode (including zero-change diffs) and preserves base-only subtree instructions', (t) => {
       const dir = sandbox(t)
-      seedRepo(dir)
-      write(dir, 'cmd/server/my tool.go', 'package main\n')
+      write(dir, 'AGENTS.md', '# Root\n')
+      write(dir, 'src/AGENTS.md', '# Src\n')
+      write(dir, 'src/a.ts', 'export const a = 1\n')
+      write(dir, 'other/b.ts', 'export const b = 1\n')
+      write(dir, 'legacy-docs/AGENTS.md', '# Legacy docs rules\n')
+      write(dir, 'legacy-docs/api.md', '# Legacy API\n')
+      write(dir, 'legacy-notes/AGENTS.md', '# Legacy notes rules\n')
+      write(dir, 'legacy-notes/why.md', '# Why\n')
+      write(dir, 'docs/other.md', '# Other\n')
+      write(dir, 'role/guide.md', '# Role guide\n')
+      write(dir, DEFAULT_MANIFEST, JSON.stringify({
+        version: 1,
+        roles: { steward: ['role/guide.md'] },
+        owners: [
+          { id: 'old', paths: ['src/**'], docs: ['legacy-docs/api.md'], read: ['legacy-notes/why.md'] },
+          { id: 'other', paths: ['other/**'], docs: ['docs/other.md'] },
+        ],
+      }))
       git(dir, 'init', '-q')
       commitAll(dir, 'seed')
 
-      // Untouched storage doc, whitespace-touched cli doc, untracked file, filename with space, AND deleting storage-engine rule from manifest!
-      write(dir, 'cmd/server/my tool.go', 'package main\n// updated\n')
-      write(dir, 'docs/cli.md', '# CLI \n')
-      write(dir, 'internal/storage/new file.go', 'package storage\n')
-      write(dir, 'README.md', '# Unmapped\n')
+      // Zero-change diff still prints root AGENTS and role read in default text output
+      const clean = runSteward('docs-context.mjs', ['--base', 'HEAD', '--role', 'steward'], dir)
+      assert.equal(clean.code, 0, clean.err)
+      assert.match(clean.out, /\[instructions\] AGENTS\.md/u)
+      assert.match(clean.out, /\[role-read\] role\/guide\.md/u)
+
+      // Edit src/a.ts: text output renders root, src/AGENTS, legacy-docs/AGENTS, legacy-notes/AGENTS, owner doc, role guide, rationale
+      write(dir, 'src/a.ts', 'export const a = 2\n')
+      const textDiff = runSteward('docs-context.mjs', ['--base', 'HEAD', '--role', 'steward'], dir)
+      assert.equal(textDiff.code, 0, textDiff.err)
+      assert.ok(textDiff.out.indexOf('[instructions] AGENTS.md') !== -1)
+      assert.ok(textDiff.out.indexOf('[instructions] src/AGENTS.md') < textDiff.out.indexOf('[owner-doc] legacy-docs/api.md'))
+      assert.ok(textDiff.out.indexOf('[role-read] role/guide.md') !== -1)
+
+      // Remove owner 'old' from current manifest: JSON and text declaredContext STILL include legacy-docs/api.md, legacy-notes/why.md, and both subtree AGENTS.md
       write(dir, DEFAULT_MANIFEST, JSON.stringify({
         version: 1,
-        roles: { 'doc-steward': ['docs/AGENTS.md'] },
-        owners: [{
-          id: 'cli-contract',
-          paths: ['cmd/**', 'packages/cli/src/**'],
-          exclude: ['**/*_test.go', '**/*.test.ts'],
-          docs: ['docs/cli.md'],
-          read: ['.agents/notes/implemented/architecture/2026-11-20-cli-errors.md'],
-        }],
+        roles: { steward: ['role/guide.md'] },
+        owners: [{ id: 'other', paths: ['other/**'], docs: ['docs/other.md'] }],
       }))
+      const removedJson = runSteward('docs-context.mjs', ['--base', 'HEAD', '--role', 'steward', '--json'], dir)
+      assert.equal(removedJson.code, 0, removedJson.err)
+      const data = JSON.parse(removedJson.out)
+      const ctxPaths = data.declaredContext.map(item => item.path)
+      assert.ok(ctxPaths.includes('legacy-docs/AGENTS.md'))
+      assert.ok(ctxPaths.includes('legacy-notes/AGENTS.md'))
+      assert.ok(ctxPaths.includes('legacy-docs/api.md'))
+      assert.ok(ctxPaths.includes('legacy-notes/why.md'))
+      assert.ok(ctxPaths.includes('role/guide.md'))
+
+      // Intentionally deleted base-only target does not cause exit 1
+      unlinkSync(join(dir, 'legacy-docs/api.md'))
+      const deletedBaseDoc = runSteward('docs-context.mjs', ['--base', 'HEAD', '--json'], dir)
+      assert.equal(deletedBaseDoc.code, 0, deletedBaseDoc.err)
+      const removedOwner = JSON.parse(deletedBaseDoc.out).affectedOwners.find(o => o.id === 'old')
+      assert.equal(removedOwner.reviewCandidates[0].status, 'base-only-missing')
+    })
+
+    it('supports deleted sole manifest and deleted explicit/glob fragments in --base while still failing selectors missing on both sides', (t) => {
+      const dir = sandbox(t)
+      seedRepo(dir)
+      write(dir, 'packages/cli/docs-ownership.json', JSON.stringify({
+        version: 1,
+        owners: [{ id: 'cli-frag', paths: ['packages/cli/src/**'], docs: ['docs/cli.md'] }],
+      }))
+      git(dir, 'init', '-q')
+      commitAll(dir, 'seed manifests')
+
+      // Delete sole default manifest and edit owned source -> exit 0 with removed owner
+      unlinkSync(join(dir, DEFAULT_MANIFEST))
+      write(dir, 'cmd/server/main.go', 'package main // changed\n')
+      const soleDeleted = runSteward('docs-context.mjs', ['--base', 'HEAD', '--json'], dir)
+      assert.equal(soleDeleted.code, 0, soleDeleted.err)
+      const soleData = JSON.parse(soleDeleted.out)
+      assert.ok(soleData.affectedOwners.some(o => o.id === 'cli-contract' && o.mappingStatus === 'removed'))
+
+      // Delete last glob-matched fragment and edit its owned source -> exit 0 with removed owner
+      unlinkSync(join(dir, 'packages/cli/docs-ownership.json'))
+      write(dir, 'packages/cli/src/flags.ts', 'export const verbose = false\n')
+      const globDeleted = runSteward('docs-context.mjs', ['--manifest', 'packages/*/docs-ownership.json', '--base', 'HEAD', '--json'], dir)
+      assert.equal(globDeleted.code, 0, globDeleted.err)
+      assert.ok(JSON.parse(globDeleted.out).affectedOwners.some(o => o.id === 'cli-frag' && o.mappingStatus === 'removed'))
+
+      // Negative control: selector missing at BOTH base and current exits 2
+      assert.equal(runSteward('docs-context.mjs', ['--manifest', 'never-existed.json', '--base', 'HEAD'], dir).code, 2)
+    })
+
+    it('reports untouched and whitespace-touched docs as review candidates (exit 0), handles actual git mv renames, git rm deletes, spaces, and untracked files', (t) => {
+      const dir = sandbox(t)
+      seedRepo(dir)
+      write(dir, 'cmd/server/my tool.go', 'package main\n')
+      write(dir, 'internal/storage/old.go', 'package storage\n')
+      git(dir, 'init', '-q')
+      commitAll(dir, 'seed')
+
+      // Real staged rename with space, real delete, whitespace-touched doc, untracked file
+      git(dir, 'mv', 'cmd/server/my tool.go', 'cmd/server/renamed tool.go')
+      git(dir, 'rm', '-q', 'internal/storage/old.go')
+      write(dir, 'docs/cli.md', '# CLI \n')
+      write(dir, 'internal/storage/untracked file.go', 'package storage\n')
+      write(dir, 'README.md', '# Unmapped\n')
 
       const res = runSteward('docs-context.mjs', ['--base', 'HEAD', '--json'], dir)
       assert.equal(res.code, 0, res.err)
       const data = JSON.parse(res.out)
       assert.equal(data.firstAdoption, false)
       assert.ok(data.changedPaths.includes('cmd/server/my tool.go'))
-      assert.ok(data.changedPaths.includes('internal/storage/new file.go'))
+      assert.ok(data.changedPaths.includes('cmd/server/renamed tool.go'))
+      assert.ok(data.changedPaths.includes('internal/storage/old.go'))
+      assert.ok(data.changedPaths.includes('internal/storage/untracked file.go'))
       assert.ok(data.unmappedPaths.includes('README.md'))
 
       const cli = data.affectedOwners.find(o => o.id === 'cli-contract')
@@ -1576,15 +1699,12 @@ describe('docs-context (doc-stewardship)', () => {
       assert.equal(cli.reviewCandidates[0].path, 'docs/cli.md')
       assert.equal(cli.reviewCandidates[0].touched, true, 'whitespace-touched doc stays a review candidate')
 
-      // Removing storage-engine from current manifest CANNOT erase base review candidate
       const storage = data.affectedOwners.find(o => o.id === 'storage-engine')
-      assert.ok(storage, 'base manifest owner still fires even when removed in PR')
-      assert.equal(storage.mappingStatus, 'removed')
-      assert.equal(storage.reviewCandidates[0].path, 'docs/architecture.md')
+      assert.ok(storage)
       assert.equal(storage.reviewCandidates[0].touched, false)
     })
 
-    it('reports first adoption cleanly, uses merge-base on stale branches, and rejects bad Git refs with exit 2', (t) => {
+    it('reports first adoption cleanly, compares against merge-base on divergent branches, and rejects bad Git refs with exit 2', (t) => {
       const dir = sandbox(t)
       seedRepo(dir)
       unlinkSync(join(dir, DEFAULT_MANIFEST))
@@ -1597,12 +1717,44 @@ describe('docs-context (doc-stewardship)', () => {
       assert.equal(first.code, 0, first.err)
       assert.equal(JSON.parse(first.out).firstAdoption, true)
 
+      // Divergent branch: main advances on storage while topic only touches cli
+      commitAll(dir, 'adopt manifest')
+      git(dir, 'checkout', '-q', '-b', 'topic')
+      write(dir, 'cmd/server/main.go', 'package main // topic\n')
+      commitAll(dir, 'topic cli change')
+      git(dir, 'checkout', '-q', 'main')
+      write(dir, 'internal/storage/db.go', 'package storage // upstream\n')
+      commitAll(dir, 'main storage change')
+      git(dir, 'checkout', '-q', 'topic')
+      const stale = runSteward('docs-context.mjs', ['--base', 'main', '--json'], dir)
+      assert.equal(stale.code, 0, stale.err)
+      const staleData = JSON.parse(stale.out)
+      assert.deepEqual(staleData.affectedOwners.map(o => o.id), ['cli-contract'])
+      assert.ok(!staleData.changedPaths.includes('internal/storage/db.go'))
+
       // Bad ref and non-git dir exit 2
       assert.equal(runSteward('docs-context.mjs', ['--base', 'no-such-ref'], dir).code, 2)
       const plain = sandbox(t)
       seedRepo(plain)
       assert.equal(runSteward('docs-context.mjs', ['--base', 'HEAD'], plain).code, 2)
     })
+  })
+
+  it('turns unreadable directory scan errors into exit 2 instead of a stack trace', (t) => {
+    if (process.platform === 'win32' || process.getuid?.() === 0) return t.skip('chmod 000 requires non-root POSIX')
+    const dir = sandbox(t)
+    seedRepo(dir)
+    const locked = join(dir, 'protected')
+    mkdirSync(locked, { recursive: true })
+    chmodSync(locked, 0o000)
+    try {
+      const res = runSteward('docs-context.mjs', ['--check'], dir)
+      assert.equal(res.code, 2)
+      assert.match(res.err, /cannot scan directory/u)
+      assert.doesNotMatch(res.err, /\n\s+at /u)
+    } finally {
+      chmodSync(locked, 0o755)
+    }
   })
 
   it('standalone independence: copied doc-stewardship works without sustainable-engineering and has no cross-skill relative links', (t) => {

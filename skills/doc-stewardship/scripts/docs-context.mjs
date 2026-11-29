@@ -37,7 +37,7 @@ Modes (choose exactly one):
                              paths (paths need not exist yet). Repeatable.
   --base <git-ref>           Compare merge-base(<git-ref>, HEAD) with the working tree (staged,
                              unstaged, untracked) using both base and current manifests, listing
-                             affected owners and doc review candidates (advisory; exit 0).
+                             declared minimum context, affected owners, and review candidates (exit 0).
   --check                    Validate manifests, confirm declared targets exist, and fail (exit 2)
                              if any owner matches zero current files unless "allowEmpty": true.
 
@@ -109,8 +109,12 @@ function compileGlob(glob) {
 
 function validateRelPath(value, what, { allowGlob = false } = {}) {
   if (typeof value !== 'string' || value.length === 0) throw new UsageError(`${what} must be a non-empty path string`)
-  if (isAbsolute(value) || value.startsWith('/') || value.includes('\\') || value.split('/').includes('..')) {
+  if (isAbsolute(value) || value.startsWith('/') || value.includes('\\')) {
     throw new UsageError(`${what}: path must be a relative forward-slash path inside --root, got ${JSON.stringify(value)}`)
+  }
+  const rawSegments = value.split('/')
+  if (rawSegments.includes('..')) {
+    throw new UsageError(`${what}: path must stay inside --root, got ${JSON.stringify(value)}`)
   }
   if (!allowGlob && GLOB_META.test(value)) {
     throw new UsageError(`${what}: plain file path required (globs not allowed), got ${JSON.stringify(value)}`)
@@ -118,8 +122,8 @@ function validateRelPath(value, what, { allowGlob = false } = {}) {
   if (!allowGlob && /[#:\n\r]/u.test(value)) {
     throw new UsageError(`${what}: plain file path required without anchors or line numbers, got ${JSON.stringify(value)}`)
   }
-  const normalized = value.replace(/^(?:\.\/)+/u, '')
-  if (normalized.length === 0 || normalized === '.') throw new UsageError(`${what}: invalid path ${JSON.stringify(value)}`)
+  const normalized = rawSegments.filter(seg => seg.length > 0 && seg !== '.').join('/')
+  if (normalized.length === 0) throw new UsageError(`${what}: invalid path ${JSON.stringify(value)}`)
   return normalized
 }
 
@@ -199,13 +203,28 @@ function listRegularFiles(root) {
     } catch (error) {
       throw new UsageError(`git ls-files failed: ${String(error.stderr || error.message).trim()}`)
     }
-    return output.split('\0')
-      .filter(path => path.length > 0 && lstatSync(join(root, path), { throwIfNoEntry: false })?.isFile())
-      .sort()
+    const files = []
+    for (const path of output.split('\0')) {
+      if (!path) continue
+      let stat
+      try {
+        stat = lstatSync(join(root, path), { throwIfNoEntry: false })
+      } catch (error) {
+        throw new UsageError(`cannot stat ${path}: ${error.message}`)
+      }
+      if (stat?.isFile()) files.push(path)
+    }
+    return files.sort()
   }
   const files = []
   const walk = (dir) => {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    let entries
+    try {
+      entries = readdirSync(dir, { withFileTypes: true })
+    } catch (error) {
+      throw new UsageError(`cannot scan directory ${relative(root, dir) || '.'}: ${error.message}`)
+    }
+    for (const entry of entries) {
       if (entry.name === '.git' || entry.name === 'node_modules') continue
       const full = join(dir, entry.name)
       if (entry.isDirectory()) walk(full)
@@ -300,7 +319,12 @@ function parseFragment(text, label) {
   return { label, roles, owners }
 }
 
+function emptyMerged() {
+  return { manifests: [], roles: new Map(), owners: [], ownerById: new Map() }
+}
+
 function mergeFragments(fragments) {
+  if (fragments.length === 0) return emptyMerged()
   const roles = new Map()
   const owners = []
   const seenIds = new Map()
@@ -323,13 +347,18 @@ function mergeFragments(fragments) {
   return { manifests: fragments.map(f => f.label), roles: mergedRoles, owners, ownerById: new Map(owners.map(o => [o.id, o])) }
 }
 
-function resolveCurrentManifests(root, selectors, repoFiles) {
+function resolveCurrentManifests(root, selectors, repoFiles, { allowMissing = false } = {}) {
   const selected = new Set()
+  const matchedSelectors = new Set()
   for (const selector of selectors) {
     if (GLOB_META.test(selector)) {
       const regex = compileGlob(selector)
       const matches = repoFiles.filter(file => regex.test(file))
-      if (matches.length === 0) throw new UsageError(`--manifest glob matched no files: ${selector}`)
+      if (matches.length === 0) {
+        if (!allowMissing) throw new UsageError(`--manifest glob matched no files: ${selector}`)
+        continue
+      }
+      matchedSelectors.add(selector)
       for (const match of matches) selected.add(match)
     } else {
       const full = resolve(root, selector)
@@ -339,12 +368,16 @@ function resolveCurrentManifests(root, selectors, repoFiles) {
       } catch (error) {
         throw new UsageError(`cannot stat manifest ${selector}: ${error.message}`)
       }
-      if (!isFile) throw new UsageError(`manifest not found: ${selector}`)
+      if (!isFile) {
+        if (!allowMissing) throw new UsageError(`manifest not found: ${selector}`)
+        continue
+      }
+      matchedSelectors.add(selector)
       selected.add(selector)
     }
   }
   const ordered = [...selected].sort()
-  return mergeFragments(ordered.map((rel) => {
+  const merged = mergeFragments(ordered.map((rel) => {
     let text
     try {
       text = readFileSync(resolve(root, rel), 'utf8')
@@ -353,6 +386,7 @@ function resolveCurrentManifests(root, selectors, repoFiles) {
     }
     return parseFragment(text, rel)
   }))
+  return { merged, matchedSelectors }
 }
 
 function resolveBaseManifests(root, mergeBase, selectors) {
@@ -367,17 +401,22 @@ function resolveBaseManifests(root, mergeBase, selectors) {
   }
   const baseFileSet = new Set(baseFiles)
   const selected = new Set()
+  const matchedSelectors = new Set()
   for (const selector of selectors) {
     if (GLOB_META.test(selector)) {
       const regex = compileGlob(selector)
-      for (const file of baseFiles) if (regex.test(file)) selected.add(file)
+      const matches = baseFiles.filter(file => regex.test(file))
+      if (matches.length > 0) matchedSelectors.add(selector)
+      for (const file of matches) selected.add(file)
     } else if (baseFileSet.has(selector)) {
+      matchedSelectors.add(selector)
       selected.add(selector)
     }
   }
-  if (selected.size === 0) return null
+  if (selected.size === 0) return { merged: null, matchedSelectors }
   const ordered = [...selected].sort()
-  return mergeFragments(ordered.map(rel => parseFragment(git(root, ['show', `${mergeBase}:./${rel}`]), `${rel} (at base)`)))
+  const merged = mergeFragments(ordered.map(rel => parseFragment(git(root, ['show', `${mergeBase}:./${rel}`]), `${rel} (at base)`)))
+  return { merged, matchedSelectors }
 }
 
 function isRegularFile(root, relPath) {
@@ -434,6 +473,45 @@ function ancestorAgents(root, paths) {
     .map(([path, reasons]) => ({ path, reasons: [...reasons].sort() }))
 }
 
+function buildReadingList(root, { inputPaths, ownerDocs, roleEntries, ownerReads }) {
+  const allTargets = [
+    ...inputPaths,
+    ...ownerDocs.keys(),
+    ...roleEntries.keys(),
+    ...ownerReads.keys(),
+  ]
+  const warnings = []
+  if (!isRegularFile(root, 'AGENTS.md')) {
+    warnings.push('root AGENTS.md not found; downstream standing instructions are unconfigured')
+  }
+  const instructions = ancestorAgents(root, allTargets)
+
+  const seen = new Map()
+  const addReading = (path, category, reasons) => {
+    if (seen.has(path)) {
+      const existing = seen.get(path)
+      for (const reason of reasons) existing.reasons.add(reason)
+      return
+    }
+    seen.set(path, { path, category, reasons: new Set(reasons) })
+  }
+  for (const item of instructions) addReading(item.path, 'instructions', item.reasons)
+  for (const [doc, reasons] of [...ownerDocs.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+    addReading(doc, 'owner-doc', [...reasons].sort())
+  }
+  for (const [file, reasons] of [...roleEntries.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+    addReading(file, 'role-read', [...reasons].sort())
+  }
+  for (const [item, reasons] of [...ownerReads.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+    addReading(item, 'rationale', [...reasons].sort())
+  }
+
+  return {
+    warnings,
+    readList: [...seen.values()].map(item => ({ path: item.path, category: item.category, reasons: [...item.reasons].sort() })),
+  }
+}
+
 function computeDeclaredContext(root, merged, inputPaths, roleName) {
   if (roleName !== undefined && !merged.roles.has(roleName)) {
     throw new UsageError(`unknown --role "${roleName}"; declared roles: ${merged.roles.size > 0 ? [...merged.roles.keys()].join(', ') : '(none)'}`)
@@ -468,36 +546,13 @@ function computeDeclaredContext(root, merged, inputPaths, roleName) {
       ownerReads.set(item, reasons)
     }
   }
-  const roleFiles = roleName !== undefined ? merged.roles.get(roleName) : []
-  const allTargets = [
-    ...inputPaths,
-    ...ownerDocs.keys(),
-    ...roleFiles,
-    ...ownerReads.keys(),
-  ]
-  const warnings = []
-  if (!isRegularFile(root, 'AGENTS.md')) {
-    warnings.push('root AGENTS.md not found; downstream standing instructions are unconfigured')
-  }
-  const instructions = ancestorAgents(root, allTargets)
-
-  const seen = new Map()
-  const addReading = (path, category, reasons) => {
-    if (seen.has(path)) {
-      const existing = seen.get(path)
-      for (const reason of reasons) existing.reasons.add(reason)
-      return
+  const roleEntries = new Map()
+  if (roleName !== undefined) {
+    for (const file of merged.roles.get(roleName)) {
+      roleEntries.set(file, new Set([`role:${roleName}`]))
     }
-    seen.set(path, { path, category, reasons: new Set(reasons) })
   }
-  for (const item of instructions) addReading(item.path, 'instructions', item.reasons)
-  for (const [doc, reasons] of [...ownerDocs.entries()].sort(([a], [b]) => a.localeCompare(b))) {
-    addReading(doc, 'owner-doc', [...reasons].sort())
-  }
-  for (const file of roleFiles) addReading(file, 'role-read', [`role:${roleName}`])
-  for (const [item, reasons] of [...ownerReads.entries()].sort(([a], [b]) => a.localeCompare(b))) {
-    addReading(item, 'rationale', [...reasons].sort())
-  }
+  const { warnings, readList } = buildReadingList(root, { inputPaths, ownerDocs, roleEntries, ownerReads })
 
   return {
     scope: 'declared-minimum-context',
@@ -507,7 +562,7 @@ function computeDeclaredContext(root, merged, inputPaths, roleName) {
     matchedOwners: orderedOwners.map(o => ({ id: o.id, matchedPaths: [...new Set(matchedOwners.get(o.id))].sort() })),
     unmappedPaths: [...new Set(unmappedPaths)].sort(),
     warnings,
-    readList: [...seen.values()].map(item => ({ path: item.path, category: item.category, reasons: [...item.reasons].sort() })),
+    readList,
   }
 }
 
@@ -552,19 +607,33 @@ function ownerSignature(owner) {
   return JSON.stringify({ paths: owner.paths, exclude: owner.exclude, docs: owner.docs, read: owner.read })
 }
 
-function runDiff(root, merged, baseRef, selectors, roleName) {
-  if (roleName !== undefined && !merged.roles.has(roleName)) {
-    throw new UsageError(`unknown --role "${roleName}"; declared roles: ${merged.roles.size > 0 ? [...merged.roles.keys()].join(', ') : '(none)'}`)
+function runDiff(root, merged, baseMerged, baseRef, mergeBase, changedPaths, roleName) {
+  const roleEntries = new Map()
+  if (roleName !== undefined) {
+    const currFiles = merged.roles.get(roleName)
+    const baseFiles = baseMerged?.roles.get(roleName)
+    if (currFiles === undefined && baseFiles === undefined) {
+      const known = [...new Set([...merged.roles.keys(), ...(baseMerged ? baseMerged.roles.keys() : [])])].sort()
+      throw new UsageError(`unknown --role "${roleName}"; declared roles: ${known.length > 0 ? known.join(', ') : '(none)'}`)
+    }
+    const currSet = new Set(currFiles ?? [])
+    for (const file of [...new Set([...currSet, ...(baseFiles ?? [])])].sort()) {
+      const reasons = roleEntries.get(file) ?? new Set()
+      if (currSet.has(file)) reasons.add(`role:${roleName}`)
+      else reasons.add(`role:${roleName} (${isRegularFile(root, file) ? 'base-only-exists' : 'base-only-missing'})`)
+      roleEntries.set(file, reasons)
+    }
   }
-  const { mergeBase, changedPaths } = collectWorkingTreeChanges(root, baseRef)
+
   const changedSet = new Set(changedPaths)
-  const baseMerged = resolveBaseManifests(root, mergeBase, selectors)
   const firstAdoption = baseMerged === null
 
   const allOwnerIds = new Set([...merged.ownerById.keys(), ...(baseMerged ? baseMerged.ownerById.keys() : [])])
   const mappingChanges = []
   const affectedOwners = []
   const mappedChanged = new Set()
+  const ownerDocs = new Map()
+  const ownerReads = new Map()
 
   for (const id of [...allOwnerIds].sort()) {
     const curr = merged.ownerById.get(id) ?? null
@@ -592,9 +661,23 @@ function runDiff(root, merged, baseRef, selectors, roleName) {
     const docs = allDocs.map((doc) => {
       const inCurrent = currDocs.has(doc)
       const status = inCurrent ? 'current' : (isRegularFile(root, doc) ? 'base-only-exists' : 'base-only-missing')
+      const reasons = ownerDocs.get(doc) ?? new Set()
+      reasons.add(inCurrent ? `owner:${id}` : `owner:${id} (${status})`)
+      ownerDocs.set(doc, reasons)
       return { path: doc, touched: changedSet.has(doc), status }
     })
-    const read = [...new Set([...(curr?.read ?? []), ...(prev?.read ?? [])])].sort()
+
+    const currReads = new Set(curr?.read ?? [])
+    const prevReads = new Set(prev?.read ?? [])
+    const read = [...new Set([...currReads, ...prevReads])].sort()
+    for (const item of read) {
+      const inCurrent = currReads.has(item)
+      const status = inCurrent ? 'current' : (isRegularFile(root, item) ? 'base-only-exists' : 'base-only-missing')
+      const reasons = ownerReads.get(item) ?? new Set()
+      reasons.add(inCurrent ? `owner:${id} rationale` : `owner:${id} rationale (${status})`)
+      ownerReads.set(item, reasons)
+    }
+
     affectedOwners.push({
       id,
       mappingStatus,
@@ -605,31 +688,36 @@ function runDiff(root, merged, baseRef, selectors, roleName) {
   }
 
   const unmappedPaths = changedPaths.filter(path => !mappedChanged.has(path))
-  const context = computeDeclaredContext(root, merged, changedPaths, roleName)
+  const { warnings, readList } = buildReadingList(root, { inputPaths: changedPaths, ownerDocs, roleEntries, ownerReads })
   return {
     mode: 'advisory-diff',
     base: baseRef,
     mergeBase,
     firstAdoption,
     manifests: merged.manifests,
+    baseManifests: baseMerged?.manifests ?? [],
+    role: roleName ?? null,
     changedPaths,
     mappingChanges,
     affectedOwners,
     unmappedPaths,
-    declaredContext: context.readList,
-    warnings: context.warnings,
+    declaredContext: readList,
+    warnings,
+  }
+}
+
+function appendReadList(lines, readList) {
+  if (readList.length === 0) return
+  lines.push('Read list (declared minimum context):')
+  for (const item of readList) {
+    lines.push(`  [${item.category}] ${item.path} (${item.reasons.join('; ')})`)
   }
 }
 
 function formatContextText(result) {
   const lines = [`docs-context (${result.scope}): ${result.readList.length} file(s) from ${result.manifests.length} manifest(s)`]
   for (const warning of result.warnings) lines.push(`warning: ${warning}`)
-  if (result.readList.length > 0) {
-    lines.push('Read list:')
-    for (const item of result.readList) {
-      lines.push(`  [${item.category}] ${item.path} (${item.reasons.join('; ')})`)
-    }
-  }
+  appendReadList(lines, result.readList)
   if (result.unmappedPaths.length > 0) {
     lines.push(`Unmapped paths (no declared owner; verify manually if cross-cutting): ${result.unmappedPaths.join(', ')}`)
   }
@@ -642,6 +730,7 @@ function formatDiffText(result) {
   ]
   if (result.firstAdoption) lines.push('note: no ownership manifest existed at merge-base (first adoption)')
   for (const warning of result.warnings) lines.push(`warning: ${warning}`)
+  appendReadList(lines, result.declaredContext)
   if (result.mappingChanges.length > 0) {
     lines.push(`Mapping changes: ${result.mappingChanges.map(item => `${item.id} (${item.status})`).join(', ')}`)
   }
@@ -681,8 +770,33 @@ function main() {
 
   const needsRepoScan = options.check || options.manifests.some(sel => GLOB_META.test(sel))
   const repoFiles = needsRepoScan ? listRegularFiles(root) : []
-  const merged = resolveCurrentManifests(root, options.manifests, repoFiles)
 
+  if (options.base !== undefined) {
+    const { mergeBase, changedPaths } = collectWorkingTreeChanges(root, options.base)
+    const baseResolved = resolveBaseManifests(root, mergeBase, options.manifests)
+    const currResolved = resolveCurrentManifests(root, options.manifests, repoFiles, { allowMissing: true })
+    for (const selector of options.manifests) {
+      if (!currResolved.matchedSelectors.has(selector) && !baseResolved.matchedSelectors.has(selector)) {
+        throw new UsageError(GLOB_META.test(selector)
+          ? `--manifest glob matched no files at current or ${options.base}: ${selector}`
+          : `manifest not found at current or ${options.base}: ${selector}`)
+      }
+    }
+    const missing = findMissingTargets(root, currResolved.merged)
+    if (missing.length > 0) {
+      if (options.json) console.error(JSON.stringify({ ok: false, missingTargets: missing }, null, 2))
+      else {
+        console.error(`docs-context failed (${missing.length} missing declared target(s)):`)
+        for (const item of missing) console.error(`  ${item}`)
+      }
+      return 1
+    }
+    const result = runDiff(root, currResolved.merged, baseResolved.merged, options.base, mergeBase, changedPaths, options.role)
+    console.log(options.json ? JSON.stringify(result, null, 2) : formatDiffText(result))
+    return 0
+  }
+
+  const { merged } = resolveCurrentManifests(root, options.manifests, repoFiles)
   const missing = findMissingTargets(root, merged)
   if (missing.length > 0) {
     if (options.json) console.error(JSON.stringify({ ok: false, missingTargets: missing }, null, 2))
@@ -713,14 +827,8 @@ function main() {
     return 0
   }
 
-  if (options.hasContext) {
-    const result = computeDeclaredContext(root, merged, options.context, options.role)
-    console.log(options.json ? JSON.stringify(result, null, 2) : formatContextText(result))
-    return 0
-  }
-
-  const result = runDiff(root, merged, options.base, options.manifests, options.role)
-  console.log(options.json ? JSON.stringify(result, null, 2) : formatDiffText(result))
+  const result = computeDeclaredContext(root, merged, options.context, options.role)
+  console.log(options.json ? JSON.stringify(result, null, 2) : formatContextText(result))
   return 0
 }
 
