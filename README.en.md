@@ -38,6 +38,7 @@ npx skills add hewenyu/dsh-osc -g       # Install globally
 ```text
 /plugin marketplace add hewenyu/dsh-osc
 /plugin install sustainable-engineering@dsh-osc
+/plugin install doc-stewardship@dsh-osc     # Optional: lightweight doc-steward skill for small models & frequent small PRs
 ```
 
 **Codex & Antigravity (direct clone)**
@@ -49,9 +50,10 @@ DEST=~/.agents/skills             # Codex user global; use ~/.gemini/config/skil
   mkdir -p "$DEST"; cp -R "$TMP/skills/sustainable-engineering" "$DEST/" )
 ```
 
+- **Optional companion skill**: Copy [skills/doc-stewardship/](skills/doc-stewardship/) alongside or independently when running dedicated doc stewards or path-to-doc context slicing.
 - **Codex**: `~/.agents/skills/` (user global) or `.agents/skills/` (project); `~/.codex/skills/` is compatibility-only.
 - **Antigravity**: `~/.gemini/config/skills/` (unified across App, CLI `agy`, and IDE) or `.agents/skills/` (project).
-- **Manual**: Copy [skills/sustainable-engineering/](skills/sustainable-engineering/) into your agent's skills directory.
+- **Manual**: Copy [skills/sustainable-engineering/](skills/sustainable-engineering/) (and optionally [skills/doc-stewardship/](skills/doc-stewardship/)) into your agent's skills directory.
 
 </details>
 
@@ -82,7 +84,7 @@ AI makes writing code fast, but without persistent decision memory and mechanica
 
 ## 🛠 Not Just Prompts: Zero-Dependency Checks
 
-Ships with **4 standalone Node.js 18+ scripts** (zero external dependencies) you can run directly or copy into `scripts/governance/`:
+Ships with **5 standalone Node.js 18+ scripts** (4 in `sustainable-engineering` + 1 in `doc-stewardship`, zero external dependencies) you can run directly or copy into `scripts/governance/`:
 
 ```text
 $ node scripts/governance/verify-doc-budgets.mjs --list
@@ -101,10 +103,11 @@ verify-agent-notes failed:
 
 | Script | Enforces | Anti-bypass design |
 |---|---|---|
-| [`verify-doc-budgets.mjs`](skills/sustainable-engineering/scripts/verify-doc-budgets.mjs) | Word ceilings on standing docs (CJK-aware) | `--base` blocks silent ceiling increases or removed entries |
-| [`verify-agent-notes.mjs`](skills/sustainable-engineering/scripts/verify-agent-notes.mjs) | Path layout, status, non-empty sections, no `INDEX.md` | `--base` uses `merge-base` to freeze `archived/` and `rejected/` |
+| [`verify-doc-budgets.mjs`](skills/sustainable-engineering/scripts/verify-doc-budgets.mjs) | Word ceilings on standing docs & live notes (exact + glob defaults, CJK-aware) | `--base` blocks raised ceilings, removed entries, and new exact overrides looser than base globs |
+| [`verify-agent-notes.mjs`](skills/sustainable-engineering/scripts/verify-agent-notes.mjs) | Path layout, status, non-empty sections, no `INDEX.md`, optional `--warn-words` | `--base` uses `merge-base` to freeze `archived/` and `rejected/` |
 | [`ratchet-baseline.mjs`](skills/sustainable-engineering/scripts/ratchet-baseline.mjs) | Freezes legacy debt; new findings fail; only shrinks | Multiline regex, external linter `--findings`, `git mv` move transfer, empty-scan guard, `--base` anti-loosening |
-| [`verify-md-links.mjs`](skills/sustainable-engineering/scripts/verify-md-links.mjs) | Relative Markdown links & GitHub/CJK anchors | Multiline links, balanced parens, Setext/inline-code headings, empty-scan guard |
+| [`verify-md-links.mjs`](skills/sustainable-engineering/scripts/verify-md-links.mjs) | Relative Markdown links & GitHub/CJK anchors | Default-skips only named packaged starter templates; empty-scan guard |
+| [`docs-context.mjs`](skills/doc-stewardship/scripts/docs-context.mjs) | Path-to-doc declared context (`--context`), advisory diff (`--base`), integrity (`--check`) | Repeatable fragment manifests; `--base` unions base & head mappings without fake pass claims |
 
 All scripts support `--help` and `--version`, with uniform exit codes: `0` pass, `1` violation, `2` usage/config error.
 
@@ -140,7 +143,7 @@ See [adoption-ladder.md](skills/sustainable-engineering/references/adoption-ladd
 
 ## 🧪 Dogfooded & Tri-Agent Verified
 
-This repository maintains itself with its own rules ([AGENTS.md](AGENTS.md), [.agents/notes/](.agents/notes/README.md)), ships **128 automated positive and negative-control tests** verified on Node 18 and 22+, and was stress-tested independently by **Claude Code**, **Codex**, and **Antigravity**.
+This repository maintains itself with its own rules ([AGENTS.md](AGENTS.md), [.agents/notes/](.agents/notes/README.md)), ships **145 automated positive and negative-control tests** verified on Node 18 and 22+, and was stress-tested independently by **Claude Code**, **Codex**, and **Antigravity**.
 
 ## 🤝 Contributing
 
@@ -149,7 +152,7 @@ Read [AGENTS.md](AGENTS.md) before making changes, and run the full local checks
 ```sh
 node --test tests/*.test.mjs
 node skills/sustainable-engineering/scripts/verify-doc-budgets.mjs --manifest .github/doc-budgets.manifest.json
-node skills/sustainable-engineering/scripts/verify-md-links.mjs --exclude 'skills/*/templates/**'
+node skills/sustainable-engineering/scripts/verify-md-links.mjs
 node skills/sustainable-engineering/scripts/verify-agent-notes.mjs
 ```
 

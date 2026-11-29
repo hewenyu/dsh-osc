@@ -63,7 +63,7 @@ function commitAll(dir, message = 'commit') {
 
 const SCRIPT_NAMES = ['verify-doc-budgets.mjs', 'verify-agent-notes.mjs', 'ratchet-baseline.mjs', 'verify-md-links.mjs']
 const ALL_SCRIPTS = [
-  ...SCRIPT_NAMES.map(script => ({ dir: SCRIPTS, script, skill: 'sustainable-engineering', version: '1.0.0' })),
+  ...SCRIPT_NAMES.map(script => ({ dir: SCRIPTS, script, skill: 'sustainable-engineering', version: '1.1.0' })),
   { dir: STEWARD_SCRIPTS, script: 'docs-context.mjs', skill: 'doc-stewardship', version: '1.0.0' },
 ]
 
@@ -1402,10 +1402,15 @@ describe('templates compose into the adoption rungs', () => {
     }
   })
 
-  it('the plugin manifest carries a version', () => {
+  it('the plugin manifest exports both independent skills with valid versions', () => {
     const marketplace = JSON.parse(readFileSync(join(REPO, '.claude-plugin/marketplace.json'), 'utf8'))
-    assert.match(marketplace.plugins[0].version, /^\d+\.\d+\.\d+$/u)
-    assert.ok(existsSync(join(REPO, marketplace.plugins[0].skills[0], 'SKILL.md')))
+    const names = marketplace.plugins.map(p => p.name)
+    assert.deepEqual(names, ['sustainable-engineering', 'doc-stewardship'])
+    for (const plugin of marketplace.plugins) {
+      assert.match(plugin.version, /^\d+\.\d+\.\d+$/u)
+      assert.equal(plugin.skills.length, 1)
+      assert.ok(existsSync(join(REPO, plugin.skills[0], 'SKILL.md')))
+    }
   })
 })
 

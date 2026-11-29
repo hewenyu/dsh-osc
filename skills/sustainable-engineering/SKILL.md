@@ -80,12 +80,12 @@ Zero-dependency Node.js (>= 18) scripts. Run them from this skill's directory wi
 
 | Script | Enforces |
 |---|---|
-| [verify-doc-budgets.mjs](scripts/verify-doc-budgets.mjs) | Word ceilings; CJK characters count as words; `--base` fails a raised ceiling |
-| [verify-agent-notes.mjs](scripts/verify-agent-notes.mjs) | Note paths, status, non-empty required sections, no index; `--base` freezes `archived/` and `rejected/` |
+| [verify-doc-budgets.mjs](scripts/verify-doc-budgets.mjs) | Word ceilings (exact & glob defaults, CJK-aware); `--base` fails raised or loosened effective ceilings |
+| [verify-agent-notes.mjs](scripts/verify-agent-notes.mjs) | Note paths, status, non-empty sections, no index, optional `--warn-words`; `--base` freezes `archived/` and `rejected/` |
 | [ratchet-baseline.mjs](scripts/ratchet-baseline.mjs) | Fingerprinted legacy baseline for regex or linter findings; `--base` fails loosening; no add command |
-| [verify-md-links.mjs](scripts/verify-md-links.mjs) | Relative Markdown links and heading anchors resolve |
+| [verify-md-links.mjs](scripts/verify-md-links.mjs) | Relative Markdown links and heading anchors resolve (default-skips packaged starter templates) |
 
-Templates in [templates/](templates/): root and docs `AGENTS.md`, notes README, note lifecycles, postmortem, budget manifest, ratchet config, hooks, CI workflow, CODEOWNERS, PR template.
+Templates in [templates/](templates/): root and docs `AGENTS.md`, notes README, note lifecycles, postmortem, budget manifest, ratchet config, hooks, CI workflow, CODEOWNERS, PR template. For recurring small-model doc sync and path-to-doc context routing, install the optional companion skill `doc-stewardship`.
 
 ## References
 
