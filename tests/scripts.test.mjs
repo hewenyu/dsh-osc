@@ -16,6 +16,8 @@ import { fileURLToPath } from 'node:url'
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const SCRIPTS = resolve(REPO, 'skills/sustainable-engineering/scripts')
 const TEMPLATES = resolve(SCRIPTS, '../templates')
+const STEWARD_SCRIPTS = resolve(REPO, 'skills/doc-stewardship/scripts')
+const STEWARD_TEMPLATES = resolve(STEWARD_SCRIPTS, '../templates')
 const TIMEOUT = 30_000
 
 function sandbox(t) {
@@ -34,10 +36,18 @@ function write(root, path, content) {
 const read = (root, path) => readFileSync(join(root, path), 'utf8')
 const fingerprint = (ruleId, text) => createHash('sha256').update(`${ruleId}\0${text.trim().replace(/\s+/gu, ' ')}`).digest('hex').slice(0, 16)
 
-function run(script, args, cwd, env = process.env) {
-  const result = spawnSync(process.execPath, [join(SCRIPTS, script), ...args], { cwd, encoding: 'utf8', timeout: TIMEOUT, env })
+function runAt(scriptDir, script, args, cwd, env = process.env) {
+  const result = spawnSync(process.execPath, [join(scriptDir, script), ...args], { cwd, encoding: 'utf8', timeout: TIMEOUT, env })
   assert.equal(result.error, undefined, `${script} did not finish: ${result.error?.message}`)
   return { code: result.status, out: result.stdout, err: result.stderr }
+}
+
+function run(script, args, cwd, env = process.env) {
+  return runAt(SCRIPTS, script, args, cwd, env)
+}
+
+function runSteward(script, args, cwd, env = process.env) {
+  return runAt(STEWARD_SCRIPTS, script, args, cwd, env)
 }
 
 function git(cwd, ...args) {
@@ -52,26 +62,30 @@ function commitAll(dir, message = 'commit') {
 }
 
 const SCRIPT_NAMES = ['verify-doc-budgets.mjs', 'verify-agent-notes.mjs', 'ratchet-baseline.mjs', 'verify-md-links.mjs']
+const ALL_SCRIPTS = [
+  ...SCRIPT_NAMES.map(script => ({ dir: SCRIPTS, script, skill: 'sustainable-engineering', version: '1.0.0' })),
+  { dir: STEWARD_SCRIPTS, script: 'docs-context.mjs', skill: 'doc-stewardship', version: '1.0.0' },
+]
 
 describe('every script', () => {
-  for (const script of SCRIPT_NAMES) {
+  for (const { dir: scriptDir, script, skill, version } of ALL_SCRIPTS) {
     it(`${script} prints --help with exit 0 and rejects unknown flags with exit 2`, (t) => {
       const dir = sandbox(t)
-      const help = run(script, ['--help'], dir)
+      const help = runAt(scriptDir, script, ['--help'], dir)
       assert.equal(help.code, 0)
       assert.match(help.out, /^Usage: /u)
       assert.match(help.out, /Exit codes:/u)
-      const bad = run(script, ['--definitely-not-a-flag'], dir)
+      const bad = runAt(scriptDir, script, ['--definitely-not-a-flag'], dir)
       assert.equal(bad.code, 2)
       assert.match(bad.err, /unknown argument/u)
     })
 
     it(`${script} carries the version header and prints it with --version`, (t) => {
       const dir = sandbox(t)
-      assert.equal(readFileSync(join(SCRIPTS, script), 'utf8').split('\n')[1], '// sustainable-engineering v1.0.0')
-      const version = run(script, ['--version'], dir)
-      assert.equal(version.code, 0)
-      assert.match(version.out, /\(sustainable-engineering\) 1\.0\.0/u)
+      assert.equal(readFileSync(join(scriptDir, script), 'utf8').split('\n')[1], `// ${skill} v${version}`)
+      const printed = runAt(scriptDir, script, ['--version'], dir)
+      assert.equal(printed.code, 0)
+      assert.match(printed.out, new RegExp(`\\(${skill}\\) ${version.replaceAll('.', '\\.')}`, 'u'))
     })
   }
 })
@@ -1392,5 +1406,222 @@ describe('templates compose into the adoption rungs', () => {
     const marketplace = JSON.parse(readFileSync(join(REPO, '.claude-plugin/marketplace.json'), 'utf8'))
     assert.match(marketplace.plugins[0].version, /^\d+\.\d+\.\d+$/u)
     assert.ok(existsSync(join(REPO, marketplace.plugins[0].skills[0], 'SKILL.md')))
+  })
+})
+
+describe('docs-context (doc-stewardship)', () => {
+  const DEFAULT_MANIFEST = 'scripts/governance/docs-ownership.manifest.json'
+  const seedRepo = (dir) => {
+    write(dir, 'AGENTS.md', '# Root rules\n')
+    write(dir, 'docs/AGENTS.md', '# Doc rules\n')
+    write(dir, 'docs/cli.md', '# CLI\n')
+    write(dir, 'docs/architecture.md', '# Architecture\n')
+    write(dir, 'packages/cli/AGENTS.md', '# CLI subtree rules\n')
+    write(dir, 'packages/cli/src/flags.ts', 'export const verbose = true\n')
+    write(dir, 'packages/cli/src/flags.test.ts', 'test\n')
+    write(dir, 'cmd/server/main.go', 'package main\n')
+    write(dir, 'internal/storage/db.go', 'package storage\n')
+    write(dir, '.agents/notes/implemented/architecture/2026-11-20-cli-errors.md', implemented('Structured CLI errors'))
+    write(dir, DEFAULT_MANIFEST, JSON.stringify({
+      version: 1,
+      roles: {
+        'doc-steward': ['docs/AGENTS.md'],
+      },
+      owners: [
+        {
+          id: 'cli-contract',
+          paths: ['cmd/**', 'packages/cli/src/**'],
+          exclude: ['**/*_test.go', '**/*.test.ts'],
+          docs: ['docs/cli.md'],
+          read: ['.agents/notes/implemented/architecture/2026-11-20-cli-errors.md'],
+        },
+        {
+          id: 'storage-engine',
+          paths: ['internal/storage/**'],
+          docs: ['docs/architecture.md'],
+        },
+      ],
+    }))
+  }
+
+  it('validates the shipped ownership manifest template once referenced files exist', (t) => {
+    const dir = sandbox(t)
+    seedRepo(dir)
+    write(dir, DEFAULT_MANIFEST, readFileSync(join(STEWARD_TEMPLATES, 'docs-ownership.manifest.json'), 'utf8'))
+    const res = runSteward('docs-context.mjs', ['--check'], dir)
+    assert.equal(res.code, 0, res.err)
+    assert.match(res.out, /2 owner\(s\) across 1 manifest\(s\) valid/u)
+  })
+
+  it('--context computes ordered declared minimum context across Go/TS, roles, fragments, prospective files, and unmapped paths', (t) => {
+    const dir = sandbox(t)
+    seedRepo(dir)
+    write(dir, 'docs/shared.md', '# Shared\n')
+    write(dir, 'packages/cli/docs-ownership.json', JSON.stringify({
+      version: 1,
+      roles: { 'doc-steward': ['docs/shared.md'] },
+      owners: [{ id: 'cli-extra', paths: ['packages/cli/src/**'], docs: ['docs/shared.md'] }],
+    }))
+    const res = runSteward('docs-context.mjs', [
+      '--manifest', DEFAULT_MANIFEST,
+      '--manifest', 'packages/*/docs-ownership.json',
+      '--context', 'packages/cli/src/new-command.ts', 'cmd/server/main.go', 'README.md',
+      '--role', 'doc-steward',
+      '--json',
+    ], dir)
+    assert.equal(res.code, 0, res.err)
+    const data = JSON.parse(res.out)
+    assert.equal(data.scope, 'declared-minimum-context')
+    assert.deepEqual(data.unmappedPaths, ['README.md'])
+    assert.deepEqual(data.warnings, [])
+    // Root AGENTS -> docs/AGENTS.md -> packages/cli/AGENTS.md -> owner docs -> role reads -> pinned rationale
+    const paths = data.readList.map(item => item.path)
+    assert.equal(paths[0], 'AGENTS.md')
+    assert.ok(paths.indexOf('AGENTS.md') < paths.indexOf('packages/cli/AGENTS.md'))
+    assert.ok(paths.indexOf('packages/cli/AGENTS.md') < paths.indexOf('docs/cli.md'))
+    assert.ok(paths.includes('docs/shared.md'))
+    assert.ok(paths.includes('.agents/notes/implemented/architecture/2026-11-20-cli-errors.md'))
+
+    // Missing root AGENTS emits a visible warning without failing
+    unlinkSync(join(dir, 'AGENTS.md'))
+    const warned = runSteward('docs-context.mjs', ['--context', 'cmd/server/main.go'], dir)
+    assert.equal(warned.code, 0, warned.err)
+    assert.match(warned.out, /warning: root AGENTS\.md not found/u)
+  })
+
+  it('negative control: missing targets exit 1; invalid schema, duplicate ids, empty scopes, and unknown roles exit 2', (t) => {
+    const dir = sandbox(t)
+    seedRepo(dir)
+    unlinkSync(join(dir, 'docs/cli.md'))
+    const missing = runSteward('docs-context.mjs', ['--check'], dir)
+    assert.equal(missing.code, 1)
+    assert.match(missing.err, /missing doc "docs\/cli\.md"/u)
+
+    write(dir, 'docs/cli.md', '# CLI\n')
+    assert.equal(runSteward('docs-context.mjs', ['--context', 'cmd/server/main.go', '--role', 'ghost'], dir).code, 2)
+    assert.equal(runSteward('docs-context.mjs', [], dir).code, 2)
+    assert.equal(runSteward('docs-context.mjs', ['--check', '--context', 'cmd/server/main.go'], dir).code, 2)
+    assert.equal(runSteward('docs-context.mjs', ['--check', '--role', 'doc-steward'], dir).code, 2)
+
+    // Empty owner scope fails unless allowEmpty: true
+    write(dir, 'packages/opt/docs-ownership.json', JSON.stringify({
+      version: 1,
+      owners: [{ id: 'optional-pkg', paths: ['packages/opt/src/**'], docs: ['docs/architecture.md'] }],
+    }))
+    assert.equal(runSteward('docs-context.mjs', ['--manifest', 'packages/opt/docs-ownership.json', '--check'], dir).code, 2)
+    write(dir, 'packages/opt/docs-ownership.json', JSON.stringify({
+      version: 1,
+      owners: [{ id: 'optional-pkg', paths: ['packages/opt/src/**'], docs: ['docs/architecture.md'], allowEmpty: true }],
+    }))
+    const allowed = runSteward('docs-context.mjs', ['--manifest', 'packages/opt/docs-ownership.json', '--check'], dir)
+    assert.equal(allowed.code, 0, allowed.err)
+    assert.match(allowed.out, /allowEmpty/u)
+
+    // Duplicate owner id across fragments exits 2
+    write(dir, 'packages/dup/docs-ownership.json', JSON.stringify({
+      version: 1,
+      owners: [{ id: 'cli-contract', paths: ['cmd/**'], docs: ['docs/cli.md'] }],
+    }))
+    const dup = runSteward('docs-context.mjs', ['--manifest', DEFAULT_MANIFEST, '--manifest', 'packages/dup/docs-ownership.json', '--check'], dir)
+    assert.equal(dup.code, 2)
+    assert.match(dup.err, /duplicate owner id "cli-contract"/u)
+
+    // Invalid schema / escaping path exits 2
+    write(dir, 'bad.json', JSON.stringify({ version: 2, owners: [{ id: 'x', paths: ['a'], docs: ['b'] }] }))
+    assert.equal(runSteward('docs-context.mjs', ['--manifest', 'bad.json', '--check'], dir).code, 2)
+    write(dir, 'bad.json', JSON.stringify({ version: 1, owners: [{ id: 'x', paths: ['../escape/**'], docs: ['docs/cli.md'] }] }))
+    assert.equal(runSteward('docs-context.mjs', ['--manifest', 'bad.json', '--check'], dir).code, 2)
+  })
+
+  describe('--base advisory diff', () => {
+    it('reports untouched and whitespace-touched docs as review candidates (exit 0), handles spaces, deletes, renames, untracked, and base-manifest removals', (t) => {
+      const dir = sandbox(t)
+      seedRepo(dir)
+      write(dir, 'cmd/server/my tool.go', 'package main\n')
+      git(dir, 'init', '-q')
+      commitAll(dir, 'seed')
+
+      // Untouched storage doc, whitespace-touched cli doc, untracked file, filename with space, AND deleting storage-engine rule from manifest!
+      write(dir, 'cmd/server/my tool.go', 'package main\n// updated\n')
+      write(dir, 'docs/cli.md', '# CLI \n')
+      write(dir, 'internal/storage/new file.go', 'package storage\n')
+      write(dir, 'README.md', '# Unmapped\n')
+      write(dir, DEFAULT_MANIFEST, JSON.stringify({
+        version: 1,
+        roles: { 'doc-steward': ['docs/AGENTS.md'] },
+        owners: [{
+          id: 'cli-contract',
+          paths: ['cmd/**', 'packages/cli/src/**'],
+          exclude: ['**/*_test.go', '**/*.test.ts'],
+          docs: ['docs/cli.md'],
+          read: ['.agents/notes/implemented/architecture/2026-11-20-cli-errors.md'],
+        }],
+      }))
+
+      const res = runSteward('docs-context.mjs', ['--base', 'HEAD', '--json'], dir)
+      assert.equal(res.code, 0, res.err)
+      const data = JSON.parse(res.out)
+      assert.equal(data.firstAdoption, false)
+      assert.ok(data.changedPaths.includes('cmd/server/my tool.go'))
+      assert.ok(data.changedPaths.includes('internal/storage/new file.go'))
+      assert.ok(data.unmappedPaths.includes('README.md'))
+
+      const cli = data.affectedOwners.find(o => o.id === 'cli-contract')
+      assert.ok(cli)
+      assert.equal(cli.reviewCandidates[0].path, 'docs/cli.md')
+      assert.equal(cli.reviewCandidates[0].touched, true, 'whitespace-touched doc stays a review candidate')
+
+      // Removing storage-engine from current manifest CANNOT erase base review candidate
+      const storage = data.affectedOwners.find(o => o.id === 'storage-engine')
+      assert.ok(storage, 'base manifest owner still fires even when removed in PR')
+      assert.equal(storage.mappingStatus, 'removed')
+      assert.equal(storage.reviewCandidates[0].path, 'docs/architecture.md')
+      assert.equal(storage.reviewCandidates[0].touched, false)
+    })
+
+    it('reports first adoption cleanly, uses merge-base on stale branches, and rejects bad Git refs with exit 2', (t) => {
+      const dir = sandbox(t)
+      seedRepo(dir)
+      unlinkSync(join(dir, DEFAULT_MANIFEST))
+      git(dir, 'init', '-q')
+      commitAll(dir, 'before manifest')
+
+      write(dir, DEFAULT_MANIFEST, readFileSync(join(STEWARD_TEMPLATES, 'docs-ownership.manifest.json'), 'utf8'))
+      write(dir, 'cmd/server/main.go', 'package main // v2\n')
+      const first = runSteward('docs-context.mjs', ['--base', 'HEAD', '--json'], dir)
+      assert.equal(first.code, 0, first.err)
+      assert.equal(JSON.parse(first.out).firstAdoption, true)
+
+      // Bad ref and non-git dir exit 2
+      assert.equal(runSteward('docs-context.mjs', ['--base', 'no-such-ref'], dir).code, 2)
+      const plain = sandbox(t)
+      seedRepo(plain)
+      assert.equal(runSteward('docs-context.mjs', ['--base', 'HEAD'], plain).code, 2)
+    })
+  })
+
+  it('standalone independence: copied doc-stewardship works without sustainable-engineering and has no cross-skill relative links', (t) => {
+    const dir = sandbox(t)
+    // Copy only skills/doc-stewardship into a clean temp workspace
+    const copyTree = (src, dest) => {
+      mkdirSync(dest, { recursive: true })
+      for (const entry of readdirSync(src, { withFileTypes: true })) {
+        const from = join(src, entry.name)
+        const to = join(dest, entry.name)
+        if (entry.isDirectory()) copyTree(from, to)
+        else copyFileSync(from, to)
+      }
+    }
+    copyTree(resolve(REPO, 'skills/doc-stewardship'), join(dir, 'skills/doc-stewardship'))
+    for (const rel of ['SKILL.md', 'references/stewardship-workflows.md', 'references/ownership-routing.md']) {
+      const text = readFileSync(join(dir, 'skills/doc-stewardship', rel), 'utf8')
+      assert.doesNotMatch(text, /\.\.\/sustainable-engineering/u, `${rel} must not link to sibling skill`)
+    }
+    seedRepo(dir)
+    const standalone = spawnSync(process.execPath, [join(dir, 'skills/doc-stewardship/scripts/docs-context.mjs'), '--check'], { cwd: dir, encoding: 'utf8', timeout: TIMEOUT })
+    assert.equal(standalone.status, 0, standalone.stderr)
+    // All links inside skills/doc-stewardship resolve in isolation too
+    const links = run('verify-md-links.mjs', ['--root', join(dir, 'skills/doc-stewardship')], dir)
+    assert.equal(links.code, 0, links.err)
   })
 })
