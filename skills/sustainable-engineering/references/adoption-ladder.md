@@ -36,7 +36,7 @@ Goal: recurring review comments become checks; legacy debt stops growing.
 3. Install local hooks ([templates/lefthook.yml](../templates/lefthook.yml)): staged lint, whitespace, notes format. Keep them under a few seconds.
 4. Add the PR template ([templates/pull-request-template.md](../templates/pull-request-template.md)): change face, evidence with commands run, negative controls, note link.
 5. Write `docs/defensive-patterns.md` from the five habits in [defensive-habits.md](defensive-habits.md), keeping only rules your project has actually violated.
-6. Add subtree `AGENTS.md` files where one area has rules nobody else needs (`frontend/AGENTS.md`, `migrations/AGENTS.md`), each named in the root layout section and budgeted.
+6. Add subtree `AGENTS.md` files where one area has rules nobody else needs (`frontend/AGENTS.md`, `migrations/AGENTS.md`), budgeted via a `**/AGENTS.md` glob so new subtrees do not collide on the budget manifest. Keep root layout thin as packages grow.
 7. Start postmortems for escapes that meet the subtle + systemic + costly bar.
 
 ## Scale (monorepo, many teams, long-lived releases)
@@ -57,4 +57,4 @@ Goal: the system enforces itself and keeps history immutable.
 - Hooks people bypass with `--no-verify`. Move the slow part to CI.
 - An `AGENTS.md` rule nobody can explain. Delete it or link its rationale.
 - A ceiling raised every month. The document is collecting content that belongs elsewhere; relocate.
-- Ratchet rules whose baseline never shrinks. Keep the cap, since it still blocks new debt, and schedule cleanup. Retire a rule only when its invariant is obsolete, with a tombstone and a `process` note.
+- Ratchet rules whose baseline never shrinks, or halting product work to burn a baseline to zero after active risk is contained. Keep the cap blocking new debt and pay down legacy entries opportunistically when touching a file; retire a rule only when its invariant is obsolete, with a tombstone and a `process` note.
