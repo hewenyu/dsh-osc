@@ -58,7 +58,7 @@ Use when a repository has no `AGENTS.md`, or has one that grew into a wall. Most
 3. **Separate faces.** Moves, renames, and formatting go in their own commit or PR; behavior changes go in the next.
 4. **Write evidence first where possible.** A test through the real entry path that fails without the change; mock only network, clock, or model boundaries.
 5. **Implement.** Keep comments to non-obvious contracts.
-6. **Update in the same change:** module README or `docs/` for changed behavior; the owning note (move `proposed/` to `implemented/` and rewrite in present tense); the `AGENTS.md` line if a standing rule changed.
+6. **Update in the same change:** module README or `docs/` for changed behavior; the owning note (move a `proposed/` note to `implemented/` in present tense once its stated scope ships); the `AGENTS.md` line if a standing rule changed.
 7. **Verify narrowly, report honestly.** Run the narrowest checks that cover the changed paths plus the governance scripts; show each new guard failing on an invalid case; report only commands actually run. CI owns the exhaustive matrix.
 
 ## Workflow C: review a change or audit a repository

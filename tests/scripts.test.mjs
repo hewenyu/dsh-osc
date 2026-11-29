@@ -339,6 +339,60 @@ describe('verify-agent-notes', () => {
     assert.equal(result.code, 0, result.err)
   })
 
+  it('supports multi-PR proposals staying proposed until the final slice ships', (t) => {
+    const dir = sandbox(t)
+    write(dir, `${NOTES}/README.md`, '# Agent Notes\n')
+    const proposalPath = `${NOTES}/proposed/architecture/2026-02-01-v2-session-bus.md`
+    write(dir, proposalPath, proposed.replace('Split the worker pool', 'Event bus for v2 sessions'))
+    // Slice 1 ships a separate sub-decision linking the still-proposed parent
+    write(dir, `${NOTES}/implemented/architecture/2026-02-03-binary-frame-header.md`,
+      implemented('Binary frame header for v2 sessions').replace('One read path for configuration.', 'Part of [v2 session bus](../../proposed/architecture/2026-02-01-v2-session-bus.md).'))
+    assert.equal(run('verify-agent-notes.mjs', [], dir).code, 0)
+
+    // Final slice moves the proposal to implemented in present tense
+    unlinkSync(join(dir, proposalPath))
+    write(dir, `${NOTES}/implemented/architecture/2026-02-01-v2-session-bus.md`, implemented('Event bus for v2 sessions'))
+    assert.equal(run('verify-agent-notes.mjs', [], dir).code, 0)
+
+    // Negative control: moving without stripping plan sections still fails
+    write(dir, `${NOTES}/implemented/architecture/2026-02-01-v2-session-bus.md`, `${implemented('Event bus for v2 sessions')}\n## Acceptance criteria\n\nStill unfinished.\n`)
+    const bad = run('verify-agent-notes.mjs', [], dir)
+    assert.equal(bad.code, 1)
+    assert.match(bad.err, /"## Acceptance criteria".*plan language/u)
+  })
+
+  describe('--warn-words', () => {
+    it('warns on oversized live notes (including CJK, translations, comments, and code) while exiting 0 and skipping frozen notes', (t) => {
+      const dir = sandbox(t)
+      notesTree(dir)
+      write(dir, `${NOTES}/archived/architecture/2025-12-01-huge-archive.md`, `${archivedNote('Huge archive')}\n${'word '.repeat(200)}\n`)
+      write(dir, `${NOTES}/rejected/process/2026-02-02-monorepo-split.md`, `${rejectedNote}\n${'word '.repeat(200)}\n`)
+      write(dir, `${NOTES}/implemented/architecture/2026-01-05-one-config-loader.zh.md`, `# Agent Note: 统一配置加载\n\n${'中文'.repeat(60)}\n`)
+      write(dir, `${NOTES}/proposed/feature/2026-02-01-split-worker-pool.md`, `${proposed}\n<!-- ${'hidden '.repeat(40)} -->\n\`\`\`txt\n${'code '.repeat(40)}\n\`\`\`\n`)
+
+      const warned = run('verify-agent-notes.mjs', ['--warn-words', '80'], dir)
+      assert.equal(warned.code, 0, warned.err)
+      assert.match(warned.err, /one-config-loader\.zh\.md: \d+ words exceeds --warn-words 80/u)
+      assert.match(warned.err, /split-worker-pool\.md: \d+ words exceeds --warn-words 80/u)
+      assert.doesNotMatch(warned.err, /huge-archive\.md/u)
+      assert.doesNotMatch(warned.err, /monorepo-split\.md/u)
+
+      const quiet = run('verify-agent-notes.mjs', ['--warn-words', '500'], dir)
+      assert.equal(quiet.code, 0, quiet.err)
+      assert.equal(quiet.err, '')
+    })
+
+    it('negative control: rejects invalid --warn-words values with exit 2', (t) => {
+      const dir = sandbox(t)
+      notesTree(dir)
+      for (const bad of ['0', '-5', '12.5', 'abc', '--base']) {
+        const res = run('verify-agent-notes.mjs', ['--warn-words', bad], dir)
+        assert.equal(res.code, 2, `expected exit 2 for --warn-words ${bad}`)
+      }
+      assert.equal(run('verify-agent-notes.mjs', ['--warn-words'], dir).code, 2)
+    })
+  })
+
   describe('--base', () => {
     const ARCHIVED = `${NOTES}/archived/architecture/2025-12-01-old-cache.md`
     const REJECTED = `${NOTES}/rejected/process/2026-02-02-monorepo-split.md`
