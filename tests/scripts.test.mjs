@@ -142,9 +142,68 @@ describe('verify-doc-budgets', () => {
   it('accepts the shipped manifest template once the listed files exist', (t) => {
     const dir = sandbox(t)
     const template = JSON.parse(readFileSync(join(TEMPLATES, 'doc-budgets.manifest.json'), 'utf8'))
-    for (const path of Object.keys(template).filter(key => !key.startsWith('//') && !key.startsWith('$'))) write(dir, path, 'short\n')
+    for (const path of Object.keys(template).filter(key => !key.startsWith('//') && !key.startsWith('$') && !/[*?{}]/u.test(key))) write(dir, path, 'short\n')
     write(dir, MANIFEST, JSON.stringify(template))
     assert.equal(run('verify-doc-budgets.mjs', [], dir).code, 0)
+  })
+
+  describe('glob default ceilings', () => {
+    it('applies lowest matching glob, lets exact paths override, counts raw matches before overrides, and prints source in --list', (t) => {
+      const dir = sandbox(t)
+      write(dir, 'AGENTS.md', 'one two three four five six seven\n')
+      write(dir, 'docs/guide.md', 'one two three\n')
+      write(dir, 'docs/deep/spec.md', 'one two\n')
+      manifest(dir, {
+        'AGENTS.md': 10,
+        '**/AGENTS.md': 5,
+        'docs/**/*.md': 6,
+        'docs/deep/*.md': 4,
+      })
+      const ok = run('verify-doc-budgets.mjs', [], dir)
+      assert.equal(ok.code, 0, ok.err)
+      assert.match(ok.out, /3 budgeted document\(s\) within ceiling/u)
+
+      const listed = run('verify-doc-budgets.mjs', ['--list'], dir)
+      assert.equal(listed.code, 0, listed.err)
+      assert.match(listed.out, /docs\/guide\.md \(via docs\/\*\*\/\*\.md\)/u)
+      assert.match(listed.out, /docs\/deep\/spec\.md \(via docs\/deep\/\*\.md\)/u)
+
+      // Negative control: lowest matching glob (4, not 6) catches a 5-word file
+      write(dir, 'docs/deep/spec.md', 'one two three four five\n')
+      const over = run('verify-doc-budgets.mjs', [], dir)
+      assert.equal(over.code, 1)
+      assert.match(over.err, /docs\/deep\/spec\.md: 5 words exceeds the 4-word ceiling \(via docs\/deep\/\*\.md\)/u)
+    })
+
+    it('budgets live notes via brace globs while allowing an exact legacy exception', (t) => {
+      const dir = sandbox(t)
+      write(dir, '.agents/notes/implemented/process/2026-01-01-legacy.md', 'word '.repeat(20))
+      write(dir, '.agents/notes/proposed/feature/2026-02-01-new.md', 'word '.repeat(5))
+      write(dir, '.agents/notes/archived/process/2025-01-01-old.md', 'word '.repeat(50))
+      manifest(dir, {
+        '.agents/notes/{proposed,implemented}/**/*.md': 10,
+        '.agents/notes/implemented/process/2026-01-01-legacy.md': 25,
+      })
+      assert.equal(run('verify-doc-budgets.mjs', [], dir).code, 0)
+      write(dir, '.agents/notes/proposed/feature/2026-02-01-new.md', 'word '.repeat(12))
+      const over = run('verify-doc-budgets.mjs', [], dir)
+      assert.equal(over.code, 1)
+      assert.match(over.err, /2026-02-01-new\.md: 12 words exceeds the 10-word ceiling/u)
+    })
+
+    it('negative control: empty globs and malformed glob syntax exit 2', (t) => {
+      const dir = sandbox(t)
+      write(dir, 'AGENTS.md', 'short\n')
+      manifest(dir, { 'AGENTS.md': 10, 'docs/**/*.md': 100 })
+      const empty = run('verify-doc-budgets.mjs', [], dir)
+      assert.equal(empty.code, 2)
+      assert.match(empty.err, /glob matches no files/u)
+
+      for (const bad of ['docs/{a,b.md', 'docs/{a,{b,c}}.md', 'docs/a}.md', 'docs/{a,}.md']) {
+        manifest(dir, { [bad]: 10 })
+        assert.equal(run('verify-doc-budgets.mjs', [], dir).code, 2, `expected exit 2 for ${bad}`)
+      }
+    })
   })
 
   describe('--base ceiling guard', () => {
@@ -208,6 +267,43 @@ describe('verify-doc-budgets', () => {
       const result = run('verify-doc-budgets.mjs', ['--base', 'HEAD'], plain)
       assert.equal(result.code, 2)
       assert.match(result.err, /not one|Git work tree/u)
+    })
+
+    it('guards glob effective ceilings: catches new-file looser exact overrides, raised/removed globs, and lets deleted glob files pass', (t) => {
+      const dir = sandbox(t)
+      write(dir, 'AGENTS.md', 'one two\n')
+      write(dir, 'docs/a.md', 'one two\n')
+      write(dir, 'docs/b.md', 'one two\n')
+      manifest(dir, { 'AGENTS.md': 10, 'docs/**/*.md': 20 })
+      git(dir, 'init', '-q')
+      commitAll(dir, 'seed globs')
+
+      // Deleting a glob-covered file (while another remains) and adding a tighter exact override both pass
+      unlinkSync(join(dir, 'docs/b.md'))
+      write(dir, 'docs/c.md', 'one two\n')
+      manifest(dir, { 'AGENTS.md': 10, 'docs/**/*.md': 20, 'docs/c.md': 15 })
+      assert.equal(run('verify-doc-budgets.mjs', ['--base', 'HEAD'], dir).code, 0)
+
+      // Negative control: adding a new file with an exact override looser than base glob fails!
+      write(dir, 'docs/new.md', 'one two three\n')
+      manifest(dir, { 'AGENTS.md': 10, 'docs/**/*.md': 20, 'docs/new.md': 60 })
+      const bypass = run('verify-doc-budgets.mjs', ['--base', 'HEAD'], dir)
+      assert.equal(bypass.code, 1)
+      assert.match(bypass.err, /docs\/new\.md: effective ceiling rose from 20 \(via docs\/\*\*\/\*\.md\) to 60 \(via docs\/new\.md\)/u)
+
+      // --allow-ceiling-change waives policy change only when files are within ceiling
+      assert.equal(run('verify-doc-budgets.mjs', ['--base', 'HEAD', '--allow-ceiling-change'], dir).code, 0)
+      write(dir, 'docs/new.md', 'word '.repeat(65))
+      const stillOver = run('verify-doc-budgets.mjs', ['--base', 'HEAD', '--allow-ceiling-change'], dir)
+      assert.equal(stillOver.code, 1)
+      assert.match(stillOver.err, /exceeds the 60-word ceiling/u)
+
+      // Negative control: raising or removing a glob key fails
+      write(dir, 'docs/new.md', 'short\n')
+      manifest(dir, { 'AGENTS.md': 10, 'docs/**/*.md': 30 })
+      assert.equal(run('verify-doc-budgets.mjs', ['--base', 'HEAD'], dir).code, 1)
+      manifest(dir, { 'AGENTS.md': 10, 'docs/a.md': 20 })
+      assert.equal(run('verify-doc-budgets.mjs', ['--base', 'HEAD'], dir).code, 1)
     })
   })
 })
