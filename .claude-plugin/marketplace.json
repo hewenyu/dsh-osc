@@ -8,8 +8,8 @@
   "plugins": [
     {
       "name": "sustainable-engineering",
-      "version": "1.1.0",
-      "description": "Keep a repository maintainable for years: AGENTS.md hierarchy, decision notes with rejected alternatives, glob word budgets, ratchet baselines, defensive habits, vertical slicing, and incident-to-guardrail loops.",
+      "version": "1.2.0",
+      "description": "Keep a repository maintainable for years: AGENTS.md hierarchy, default no-comments routing, decision notes with rejected alternatives, glob word budgets, ratchet baselines, defensive habits, and incident-to-guardrail loops.",
       "source": "./",
       "strict": false,
       "skills": ["./skills/sustainable-engineering"],
@@ -17,11 +17,29 @@
     },
     {
       "name": "doc-stewardship",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "description": "Lightweight companion skill for small-model doc stewards: path-to-doc ownership routing, minimal declared context lists, post-PR incremental doc sync, and periodic pruning.",
       "source": "./",
       "strict": false,
       "skills": ["./skills/doc-stewardship"],
+      "category": "development"
+    },
+    {
+      "name": "unslop",
+      "version": "1.0.0",
+      "description": "Pre-PR comment routing and AI prose hygiene: reshape confusing code instead of commenting it, encode warnings into structure, route contracts to docs/ and rationale to notes, and strip AI filler.",
+      "source": "./",
+      "strict": false,
+      "skills": ["./skills/unslop"],
+      "category": "development"
+    },
+    {
+      "name": "adversarial-review",
+      "version": "1.0.0",
+      "description": "Read-only adversarial PR/design interrogation and blast-radius analysis: keep only findings proven by running real code and prove the core safety invariant beyond grep.",
+      "source": "./",
+      "strict": false,
+      "skills": ["./skills/adversarial-review"],
       "category": "development"
     }
   ]

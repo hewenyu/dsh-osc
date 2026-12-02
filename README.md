@@ -4,8 +4,8 @@
 
 **让 AI 参与开发的工程长期演进、不滑向“屎山”**
 
-面向 **Claude Code · Codex · Antigravity** 与人类开发者的工程治理 Agent Skill<br/>
-源自 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 实战体系 · 技术栈无关 · 零依赖脚本
+面向 **Claude Code · Codex · Antigravity** 与人类开发者的工程治理 Agent Skills 套件<br/>
+融合 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 仓库记忆体系与 [pstack](https://github.com/cursor/plugins/tree/main/pstack) 去噪审查纪律 · 技术栈无关 · 零依赖脚本
 
 [![Verify](https://github.com/hewenyu/dsh-osc/actions/workflows/verify.yml/badge.svg)](https://github.com/hewenyu/dsh-osc/actions/workflows/verify.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
@@ -37,8 +37,10 @@ npx skills add hewenyu/dsh-osc -g       # 安装到用户全局
 
 ```text
 /plugin marketplace add hewenyu/dsh-osc
-/plugin install sustainable-engineering@dsh-osc
-/plugin install doc-stewardship@dsh-osc     # 可选：面向小模型与高频小 PR 的文档管家
+/plugin install sustainable-engineering@dsh-osc   # 核心治理（推荐基础）
+/plugin install doc-stewardship@dsh-osc           # 可选：小模型增量文档管家与上下文路由
+/plugin install unslop@dsh-osc                    # 可选：PR 前去废话注释（四向分流）与去 AI 腔
+/plugin install adversarial-review@dsh-osc        # 可选：只读对抗破壁审查与爆炸半径实证
 ```
 
 **Codex 与 Antigravity（手动克隆安装）**
@@ -50,17 +52,19 @@ DEST=~/.agents/skills             # Codex 用户全局；Antigravity 用 ~/.gemi
   mkdir -p "$DEST"; cp -R "$TMP/skills/sustainable-engineering" "$DEST/" )
 ```
 
-- **可选配套 Skill**：需要专职文档同步与路径上下文切片时，额外复制 [skills/doc-stewardship/](skills/doc-stewardship/)（两个 Skill 完全独立，可单独或组合安装）。
-- **Codex / Antigravity 路径**：Codex 用 `~/.agents/skills/`（全局）或 `.agents/skills/`（项目）；Antigravity 用 `~/.gemini/config/skills/`（全局）或 `.agents/skills/`（项目）。
+- **四个独立 Skill 按需装配**：核心 [sustainable-engineering](skills/sustainable-engineering/SKILL.md) 外，可按需复制 [doc-stewardship](skills/doc-stewardship/SKILL.md)、[unslop](skills/unslop/SKILL.md)、[adversarial-review](skills/adversarial-review/SKILL.md)（互不依赖）。
+- **路径**：Codex 用 `~/.agents/skills/` 或 `.agents/skills/`；Antigravity 用 `~/.gemini/config/skills/` 或 `.agents/skills/`。
 
 </details>
 
-### 2. 直接对你的 Agent 说
+### 2. 四个正交 Skill 分工
 
-- **先体检**：“用 `sustainable-engineering` 审计仓库健康度，给出起步级别。”
-- **15 分钟起步**：“按 Day 1 给仓库搭好 `AGENTS.md` 和 `.agents/notes/`。”
-- **安全做需求**：“按工作流 B 实现这个功能：……”
-- **把事故变护栏**：“这个线上 bug 已修复，按工作流 D 写复盘并补门禁。”
+| Skill | 何时调用 | 核心动作 |
+|---|---|---|
+| [`sustainable-engineering`](skills/sustainable-engineering/SKILL.md) | 搭治理、做特性、写复盘 | `AGENTS.md` 预算、决策笔记、棘轮、默认无注释、垂直切片 |
+| [`doc-stewardship`](skills/doc-stewardship/SKILL.md) | 小 PR 后同步与剪枝 | `docs-context.mjs` 路由、增量补漏、按契约拆热文档 |
+| [`unslop`](skills/unslop/SKILL.md) | 提 PR 前清注释与文案 | 晦涩注释倒逼重构、警告转门禁、契约归 `docs/`、因果归 `notes/`、杀 AI 腔 |
+| [`adversarial-review`](skills/adversarial-review/SKILL.md) | 合 PR 前挑刺与查影响 | 只读破壁（仅保留运行复现缺陷）+ 超越 `grep` 证明安全不变量 |
 
 ---
 
@@ -140,23 +144,23 @@ flowchart LR
 
 | 归属层 | 放什么 | 绝不放什么 | 深入指南 |
 |---|---|---|---|
-| `AGENTS.md`（根与子树，`CLAUDE.md` 用 `@AGENTS.md` 引用） | 每会话必读规则，1–3 行 + 链接 | 故事、教程、重复摘抄 | [information-architecture.md](skills/sustainable-engineering/references/information-architecture.md) |
-| `docs/` | 当前事实：架构图谱、防御习惯、操作手册、事故复盘 | 决策理由、计划、“以前/不再” | [defensive-habits.md](skills/sustainable-engineering/references/defensive-habits.md) · [evolution-and-incidents.md](skills/sustainable-engineering/references/evolution-and-incidents.md) |
-| `.agents/notes/{lifecycle}/{class}/` | 非平凡决策的动机、权衡与被放弃方案 | 当下接口手册、全局 `INDEX.md` | [agent-notes.md](skills/sustainable-engineering/references/agent-notes.md) |
-| 自动化检查（Hooks / Scripts / CI） | 凡出现两次以上的评审意见 | 没人跑的摆设检查 | [mechanical-enforcement.md](skills/sustainable-engineering/references/mechanical-enforcement.md) · [review-and-audit.md](skills/sustainable-engineering/references/review-and-audit.md) |
+| `AGENTS.md`（`CLAUDE.md` 用 `@AGENTS.md`） | 常驻规则，1–3 行 + 链接 | 故事、教程、重复摘抄 | [information-architecture.md](skills/sustainable-engineering/references/information-architecture.md) |
+| `docs/` | 当前事实：架构、模块契约、手册、复盘 | 决策理由、计划、“以前/不再” | [defensive-habits.md](skills/sustainable-engineering/references/defensive-habits.md) · [evolution-and-incidents.md](skills/sustainable-engineering/references/evolution-and-incidents.md) |
+| `.agents/notes/{lifecycle}/{class}/` | 决策动机与被放弃方案 | 当下接口手册、`INDEX.md` | [agent-notes.md](skills/sustainable-engineering/references/agent-notes.md) |
+| 自动化检查（Hooks / Scripts / CI） | 重复两次以上的评审意见 | 没人跑的摆设检查 | [mechanical-enforcement.md](skills/sustainable-engineering/references/mechanical-enforcement.md) · [review-and-audit.md](skills/sustainable-engineering/references/review-and-audit.md) |
 
 ---
 
 ## 🪜 渐进式落地：不要第一天上全套
 
-每一级都能独立产生价值，停在与项目规模匹配的一级即可（**遇到线上事故或活跃失血时，风险优先于阶梯，可随时拉前工作流 D 或单条棘轮**）：
+每级独立生效，按规模停在对应级别即可（**线上事故或活跃缺陷优先于阶梯，可随时拉前工作流 D 或单条棘轮**）：
 
 | 阶段 | 投入 | 落地内容 |
 |---|---|---|
-| **Day 1** | 15 分钟 | 根 `AGENTS.md` + `CLAUDE.md`（`@AGENTS.md`）；建 `.agents/notes/`；写下最怕被 Agent 改掉的第 1 篇决策笔记 |
-| **Week 1** | 1–2 小时 | 字数预算、笔记格式、链接检查接入 CI；每个检查故意造错验证一次红灯；补一页 `docs/architecture.md` |
-| **团队成长** | 持续 | 重复 review 意见升格为门禁；用棘轮冻结老债；配 `CODEOWNERS`、本地 hook、防御习惯与事故复盘 |
-| **规模化** | 持续 | 编号设计准则、生成式目录 + 新鲜度门禁、已发布格式与归档笔记只追加、接入语言 AST/Linter 棘轮 |
+| **Day 1** | 15 分钟 | `AGENTS.md` + `CLAUDE.md`（`@AGENTS.md`）；`.agents/notes/` 与首篇高危决策笔记 |
+| **Week 1** | 1–2 小时 | 预算、笔记、链接检查进 CI 并造错验红灯；一页 `docs/architecture.md` |
+| **团队成长** | 持续 | 重复评论转门禁；棘轮冻旧债；`CODEOWNERS`、本地 hook、防御习惯与复盘 |
+| **规模化** | 持续 | 编号准则、生成目录 + `--check`、已发布格式与归档笔记只追加、Linter 棘轮 |
 
 详见 [adoption-ladder.md](skills/sustainable-engineering/references/adoption-ladder.md) 与 [13 份开箱模板](skills/sustainable-engineering/templates/)。
 
@@ -165,9 +169,11 @@ flowchart LR
 
 ```text
 skills/
-├── sustainable-engineering/   # 核心治理 Skill：SKILL.md、7 篇 references、13 份模板、4 个脚本
-└── doc-stewardship/           # 独立配套 Skill（657 词）：小模型增量同步、定期剪枝与 docs-context.mjs
-tests/scripts.test.mjs         # 正/反向对照测试（Node 18 & 22 CI 验证）
+├── sustainable-engineering/   # 核心治理：SKILL.md、7 篇 references、13 份模板、4 个脚本
+├── doc-stewardship/           # 文档管家：增量同步、定期剪枝与 docs-context.mjs
+├── unslop/                    # 去噪清洗：注释四向分流、压制指令审计与去 AI 腔
+└── adversarial-review/        # 对抗审查：只读破壁验证与超越 grep 的爆炸半径证明
+tests/scripts.test.mjs         # 正/反向对照与独立隔离测试
 .agents/notes/                 # 本仓库自身的设计决策记录
 ```
 
@@ -189,14 +195,14 @@ node "$S/ratchet-baseline.mjs" --root . --help
 
 本仓库按自身规则维护（[AGENTS.md](AGENTS.md)、[.agents/notes/](.agents/notes/README.md)）：
 
-- **150 项正/反向对照测试**（含真实 CI 模板与独立 Skill 拷贝执行，覆盖 Node 18 / 22+）
-- **Claude Code / Codex / Antigravity 三方对抗评审通过**（验证跨会话记忆、棘轮防放宽与多端安装路径）
+- **156 项正/反向对照与隔离测试**（Node 18 / 22+ CI 验证）
+- **Claude Code / Codex / Antigravity 三方对抗评审通过**
 
 ---
 
 ## 🤝 参与贡献
 
-欢迎提交 Issue 与 PR！改动前请阅读 [AGENTS.md](AGENTS.md)，提交前在本地运行：
+改动前请阅读 [AGENTS.md](AGENTS.md)，提交前运行：
 
 ```sh
 node --test tests/*.test.mjs
@@ -209,8 +215,9 @@ node skills/sustainable-engineering/scripts/verify-agent-notes.mjs
 
 ## 🙏 致谢与出处
 
-- [**DeepSeek Harness**](https://github.com/deepseek-ai/deepseek-harness)：`AGENTS.md` 分层、One Home Per Fact、Agent Notes 生命周期、字数预算、棘轮基线、防御习惯与测试原则均提炼自其公开源码，并抽象为与技术栈无关的通用体系。
-- **Linux.do 社区文章**[《从 DSH 源码看 DeepSeek Harness 团队是如何维护项目的》](https://linux.do/t/topic/2904342)：提供了“事实与因果分离”“测试管当下，笔记管未来”的核心分析框架。
+- [**DeepSeek Harness**](https://github.com/deepseek-ai/deepseek-harness)：`AGENTS.md` 分层、One Home Per Fact、Agent Notes 生命周期、字数预算、棘轮基线、防御习惯与测试原则均提炼自其公开源码。
+- [**Lauren Tan (`@poteto`) / `pstack`**](https://github.com/cursor/plugins/tree/main/pstack)（MIT）：默认无注释、AI 腔清理与 Diátaxis 准则、只读对抗破壁与爆炸半径实证受其启发并适配四层模型。
+- **Linux.do 社区文章**[《从 DSH 源码看 DeepSeek Harness 团队是如何维护项目的》](https://linux.do/t/topic/2904342)：事实与因果分离框架。
 
 ## 📄 License
 

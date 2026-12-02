@@ -6,7 +6,7 @@ Checklists for workflow C: reviewing one change, and auditing a whole repository
 
 ### Before reading the diff
 
-1. Establish the real base and head; list changed paths (`git diff --name-status <base>...<head>`).
+1. Review from a **fresh, read-only context** (an independent session or subagent) on non-trivial changes; an author session shares its own blind spots. Establish the real base and head (`git diff --name-status <base>...<head>`).
 2. Read the root `AGENTS.md`, any subtree `AGENTS.md` on the changed paths, and the defensive patterns and core guidelines for the touched areas.
 3. Search Agent Notes for the touched modules: `rg -l -i "<module>" .agents/notes/{implemented,rejected,proposed} | xargs head -n 3`. A change that contradicts an implemented note needs a new note, not silence. Disagreement with a note is a design discussion, not an automatic veto.
 
@@ -24,7 +24,7 @@ Checklists for workflow C: reviewing one change, and auditing a whole repository
 | Negative controls | A new or changed gate or test never shown failing on an invalid case |
 | Ratchet | A baseline entry added, a count increased, a rule dropped, or a glob loosened (`ratchet-baseline --base` fails these in CI; [CODEOWNERS](../templates/CODEOWNERS) covers edits to the checker itself) |
 | Budget compliance | A standing rule silently deleted to stay under a word ceiling; a relocated rule that left no link; a raised ceiling without a justification |
-| Prose | Reasoning transcripts in comments, history in current-state docs, restated catalogs, metaphors instead of exact names |
+| Prose & comments | Unnecessary comments explaining confusing code instead of reshaping it; warning comments left unencoded; reasoning transcripts, AI filler, history in current-state docs, or restated catalogs |
 
 ### Evidence grades for findings
 
@@ -35,6 +35,8 @@ Label every review or audit finding with what actually supports it; never presen
 - **`static lead`** — path/line and an untested hypothesis from reading code; hand off for reproduction before asserting runtime breakage.
 
 ### Questions that find what checklists miss
+
+- **What is the one fact this change's safety depends on?** Prove it by running code rather than writing a plausible explanation, and trace where `grep` stops (JSON/wire payloads, DB columns, cross-language consumers, microtask/teardown ordering, three-hop callers).
 
 - What is the required behavior behind each new option, field, adapter, state machine, or compatibility path? Which current consumer needs it?
 - Trace both sides of every changed interface: errors, cancellation, ownership, disposal.

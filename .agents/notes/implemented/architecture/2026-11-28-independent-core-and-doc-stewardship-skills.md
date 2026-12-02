@@ -29,4 +29,4 @@ Independence constraints:
 
 - Solo repositories install only `sustainable-engineering` with no added ceremony.
 - Multi-agent repositories install both skills and load only the ~650-word `doc-stewardship` entry for small-model steward workers.
-- Both skills remain independently copyable and testable without cross-directory coupling.
+- Both skills remain independently copyable and testable without cross-directory coupling (extended to `unslop` and `adversarial-review` in [2026-12-02-unslop-and-adversarial-review-skills.md](2026-12-02-unslop-and-adversarial-review-skills.md)).

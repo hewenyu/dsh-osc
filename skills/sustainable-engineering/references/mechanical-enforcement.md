@@ -2,16 +2,15 @@
 
 A rule that only lives in prose is followed until the first busy week or the first agent that did not load it. A rule wired into an executed check holds regardless of who or what writes the code.
 
-## From review comment to gate
+## From recurring mistake to structural gate
 
-When the same review comment appears a second time, promote it. Agents do not remember the first time, so give the count a home: a `recurring-review` label, or a line in a `process` note.
+Assume every future contributor is an agent that sees only the file it opened, copies the nearest example, and takes the shortest path that compiles. When a review comment or mistake class appears a second time — or when someone writes a warning comment (`do not remove`, `must call X first`) — fix it at the **highest level that works**:
 
-1. **Write the rule once** in its home (`AGENTS.md` line, defensive pattern, or core guideline) with the defect it prevents.
-2. **Ask whether it is mechanically checkable.** Prefer, in order: the type system or compiler; an existing linter rule; a small project script; a test that exercises the real entry path. Judgment-only rules stay in review checklists.
-3. **Wire the check into an executed aggregate** (CI job, `make check`, `npm run check`). A script nobody runs is prose with extra steps.
-4. **Prove it with a negative control** (below).
-5. **If legacy code violates it, ratchet** (below) instead of fixing everything first or exempting whole directories.
-6. **Allow narrow, named exceptions** (an exemption list with a reason per entry), never a global disable.
+1. **Eliminate it with architecture.** Give state one owner, hide internals so forbidden imports fail to compile, and delete dead internal ways an agent would copy.
+2. **Enforce it with types or a lint/ratchet** whose error message names the exact replacement file, type, or function. Freeze legacy findings with a ratchet (below) instead of exempting directories.
+3. **Prove observable behavior** through a real-entry test; delete tests that stay green when behavior breaks.
+4. **Write prose in `AGENTS.md` or guidelines last**, only for judgment calls, pairing each rule with what enforces it. If a prose rule is broken again, promote it to a check in the same change.
+5. **Wire every check into CI** and prove it fails with a negative control (below); allow only narrow, explained, owner-approved exceptions.
 
 ### Semantic bug classes: one owner, ratchet the raw call
 

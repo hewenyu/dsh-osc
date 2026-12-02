@@ -23,6 +23,7 @@ Placement: bugs → postmortems; rationale → Agent Notes; procedures → cookb
 
 ## Writing rules
 
+- **One Diátaxis mode per document.** Keep Reference (`architecture.md`, module contracts), How-to (`cookbook/`), Explanation (`.agents/notes/`, `postmortem/`), and Tutorial separate; split and link rather than mixing modes.
 - **Document current state.** No "previously", "now", "no longer", or "new in v2" outside postmortems, notes, and changelogs.
 - **Link instead of restating.** Search for a distinctive phrase before adding a rule; if it exists, link it.
 - **Do not hand-copy what a generator or the source owns** (API lists, config tables, file inventories).
