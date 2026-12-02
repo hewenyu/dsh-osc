@@ -53,7 +53,7 @@
     },
     {
       "id": "no-unexplained-ts-suppression",
-      "pattern": "(?:\\/\\/+|\\/\\*|^\\s*\\*)\\s*@ts-(?:ignore|expect-error)\\b(?![ \\t]*(?::|--|—)[ \\t]*(?!\\*\\/)\\S(?:(?!\\*\\/)[^\\r\\n]){6,}(?!\\*\\/)(?<!\\*)\\S)",
+      "pattern": "(?:\\/\\/+[ \\t/]*|\\/\\*+[ \\t*]*|^[ \\t*]*)@ts-(?:ignore|expect-error)\\b(?![ \\t]*(?::|--|—)[ \\t]*(?!\\*\\/)\\S(?:(?!\\*\\/)[^\\r\\n]){6,}(?!\\*\\/)(?<!\\*)\\S)",
       "include": ["**/*.{ts,tsx,mts,cts}"],
       "allowEmpty": true,
       "mustMatch": [
@@ -62,12 +62,16 @@
         "// @ts-ignore: todo",
         "// @ts-ignore: todo    ",
         "/* @ts-ignore: */ const okay = 1;",
+        "/** @ts-ignore */",
+        "/** @ts-expect-error */",
+        " @ts-ignore */",
         " * @ts-ignore"
       ],
       "mustNotMatch": [
         "// @ts-expect-error: V8 bug in Node 18",
         "// @ts-expect-error -- upstream type omits signal option",
         "/* @ts-expect-error: V8 bug in Node 18 */",
+        "/** @ts-expect-error: V8 bug in Node 18 */",
         "const tag = '@ts-ignore'",
         "const url = 'https://example.test/@ts-ignore'"
       ],

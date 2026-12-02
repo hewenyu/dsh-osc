@@ -1465,6 +1465,7 @@ describe('templates compose into the adoption rungs', () => {
     write(dir, 'src/ok.ts', [
       '// @ts-expect-error: V8 bug in Node 18',
       '/* @ts-expect-error: V8 bug in Node 18 */',
+      '/** @ts-expect-error: V8 bug in Node 18 */',
       "const tag = '@ts-ignore'",
       "const url = 'https://example.test/@ts-ignore'",
       'export const a = 1',
@@ -1477,6 +1478,9 @@ describe('templates compose into the adoption rungs', () => {
       '// @ts-ignore\nexport const b = 2\n',
       '/* @ts-ignore: */ const okay = 1;\nconst value: number = "bad";\n',
       '// @ts-ignore: todo    \nconst value: number = "bad";\n',
+      '/** @ts-ignore */\nconst value: number = "bad";\n',
+      '/** @ts-expect-error */\nconst value: number = "bad";\n',
+      '/*\n @ts-ignore */\nconst value: number = "bad";\n',
     ]) {
       write(dir, 'src/bad.ts', invalid)
       const bad = run('ratchet-baseline.mjs', [], dir)
