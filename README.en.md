@@ -4,8 +4,8 @@
 
 **Keep AI-assisted repositories maintainable for years without collapsing into slop.**
 
-A stack-agnostic engineering governance Agent Skill for **Claude Code · Codex · Antigravity** and human teams<br/>
-Distilled from [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) · Zero-dependency scripts · Battle-tested across 3 agents
+A stack-agnostic suite of four engineering governance Agent Skills for **Claude Code · Codex · Antigravity** and human teams<br/>
+Distilled from [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) and [pstack](https://github.com/cursor/plugins/tree/main/pstack) · Zero-dependency scripts · Battle-tested across 3 agents
 
 [![Verify](https://github.com/hewenyu/dsh-osc/actions/workflows/verify.yml/badge.svg)](https://github.com/hewenyu/dsh-osc/actions/workflows/verify.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
@@ -37,8 +37,10 @@ npx skills add hewenyu/dsh-osc -g       # Install globally
 
 ```text
 /plugin marketplace add hewenyu/dsh-osc
-/plugin install sustainable-engineering@dsh-osc
-/plugin install doc-stewardship@dsh-osc     # Optional: lightweight doc-steward skill for small models & frequent small PRs
+/plugin install sustainable-engineering@dsh-osc   # Core governance (recommended base)
+/plugin install doc-stewardship@dsh-osc           # Optional: small-model doc sync & path routing
+/plugin install unslop@dsh-osc                    # Optional: pre-PR comment routing & AI-prose cleanup
+/plugin install adversarial-review@dsh-osc        # Optional: read-only breaker & blast-radius proof
 ```
 
 **Codex & Antigravity (direct clone)**
@@ -50,19 +52,19 @@ DEST=~/.agents/skills             # Codex user global; use ~/.gemini/config/skil
   mkdir -p "$DEST"; cp -R "$TMP/skills/sustainable-engineering" "$DEST/" )
 ```
 
-- **Optional companion skill**: Copy [skills/doc-stewardship/](skills/doc-stewardship/) alongside or independently when running dedicated doc stewards or path-to-doc context slicing.
-- **Codex**: `~/.agents/skills/` (user global) or `.agents/skills/` (project); `~/.codex/skills/` is compatibility-only.
-- **Antigravity**: `~/.gemini/config/skills/` (unified across App, CLI `agy`, and IDE) or `.agents/skills/` (project).
-- **Manual**: Copy [skills/sustainable-engineering/](skills/sustainable-engineering/) (and optionally [skills/doc-stewardship/](skills/doc-stewardship/)) into your agent's skills directory.
+- **Four independent skills**: Alongside [sustainable-engineering](skills/sustainable-engineering/SKILL.md), copy any subset of [doc-stewardship](skills/doc-stewardship/SKILL.md), [unslop](skills/unslop/SKILL.md), and [adversarial-review](skills/adversarial-review/SKILL.md) (zero cross-skill coupling).
+- **Codex & Antigravity paths**: Codex uses `~/.agents/skills/` (global) or `.agents/skills/` (project); Antigravity uses `~/.gemini/config/skills/` (global) or `.agents/skills/` (project).
 
 </details>
 
-### 2. Ask your agent
+### 2. Four Orthogonal Skills
 
-- **Audit first**: *"Audit this repo's health using `sustainable-engineering` and tell me which adoption rung to start at."*
-- **15-minute Day 1**: *"Bootstrap Day 1 `AGENTS.md` and `.agents/notes/` using `sustainable-engineering`."*
-- **Ship safely**: *"Implement this feature following `sustainable-engineering` Workflow B: ..."*
-- **Bug to guardrail**: *"This production bug is fixed — run Workflow D to write a postmortem and add a permanent guardrail."*
+| Skill | Use when | What it does |
+|---|---|---|
+| [`sustainable-engineering`](skills/sustainable-engineering/SKILL.md) | Bootstrapping governance, shipping features, writing postmortems | `AGENTS.md` budgets, decision notes, ratchets, default no-comments, vertical slicing |
+| [`doc-stewardship`](skills/doc-stewardship/SKILL.md) | Syncing docs after small PRs or pruning hot docs | `docs-context.mjs` minimal context routing, incremental sync, contract-based doc splitting |
+| [`unslop`](skills/unslop/SKILL.md) | Cleaning code comments and prose before opening a PR | Reshape confusing code, encode warnings into structure, route contracts to `docs/` & why to `notes/`, strip AI filler |
+| [`adversarial-review`](skills/adversarial-review/SKILL.md) | Stress-testing a PR or design before merge | Fresh-context read-only interrogation (only executed proofs survive) + beyond-`grep` blast-radius proof |
 
 ---
 
@@ -143,7 +145,7 @@ See [adoption-ladder.md](skills/sustainable-engineering/references/adoption-ladd
 
 ## 🧪 Dogfooded & Tri-Agent Verified
 
-This repository maintains itself with its own rules ([AGENTS.md](AGENTS.md), [.agents/notes/](.agents/notes/README.md)), ships **150 automated positive and negative-control tests** verified on Node 18 and 22+, and was stress-tested independently by **Claude Code**, **Codex**, and **Antigravity**.
+This repository maintains itself with its own rules ([AGENTS.md](AGENTS.md), [.agents/notes/](.agents/notes/README.md)), ships **155 automated positive, negative-control, and isolation tests** verified on Node 18 and 22+, and was stress-tested independently by **Claude Code**, **Codex**, and **Antigravity**.
 
 ## 🤝 Contributing
 
@@ -159,6 +161,7 @@ node skills/sustainable-engineering/scripts/verify-agent-notes.mjs
 ## 🙏 Acknowledgements
 
 - [**DeepSeek Harness**](https://github.com/deepseek-ai/deepseek-harness) — provenance of the `AGENTS.md` hierarchy, One Home Per Fact, Agent Notes lifecycle, word budgets, ratchet baselines, defensive habits, and testing principles, generalized here without stack lock-in.
+- [**Lauren Tan (`@poteto`) / `pstack`**](https://github.com/cursor/plugins/tree/main/pstack) (MIT) — inspiration for default no-comments and suppression triage (`no-comments`), AI-tell removal and Diátaxis writing standards (`unslop` / `technical-writing`), and read-only adversarial interrogation and blast-radius proof (`interrogate` / `blast-radius`), adapted here to the four-home governance model.
 - Linux.do community article [From the DSH source: how the DeepSeek Harness team maintains its project](https://linux.do/t/topic/2904342) — framing of facts-vs-causality separation and "tests guard the present, notes guard the future".
 
 ## 📄 License

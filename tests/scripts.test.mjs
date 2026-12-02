@@ -63,8 +63,8 @@ function commitAll(dir, message = 'commit') {
 
 const SCRIPT_NAMES = ['verify-doc-budgets.mjs', 'verify-agent-notes.mjs', 'ratchet-baseline.mjs', 'verify-md-links.mjs']
 const ALL_SCRIPTS = [
-  ...SCRIPT_NAMES.map(script => ({ dir: SCRIPTS, script, skill: 'sustainable-engineering', version: '1.1.0' })),
-  { dir: STEWARD_SCRIPTS, script: 'docs-context.mjs', skill: 'doc-stewardship', version: '1.0.0' },
+  ...SCRIPT_NAMES.map(script => ({ dir: SCRIPTS, script, skill: 'sustainable-engineering', version: '1.2.0' })),
+  { dir: STEWARD_SCRIPTS, script: 'docs-context.mjs', skill: 'doc-stewardship', version: '1.1.0' },
 ]
 
 describe('every script', () => {
@@ -1442,16 +1442,84 @@ describe('templates compose into the adoption rungs', () => {
     }
   })
 
-  it('the plugin manifest exports both independent skills with valid versions', () => {
+  it('the plugin manifest exports all four independent skills with valid versions', () => {
     const marketplace = JSON.parse(readFileSync(join(REPO, '.claude-plugin/marketplace.json'), 'utf8'))
     const names = marketplace.plugins.map(p => p.name)
-    assert.deepEqual(names, ['sustainable-engineering', 'doc-stewardship'])
+    assert.deepEqual(names, ['sustainable-engineering', 'doc-stewardship', 'unslop', 'adversarial-review'])
     for (const plugin of marketplace.plugins) {
       assert.match(plugin.version, /^\d+\.\d+\.\d+$/u)
       assert.equal(plugin.skills.length, 1)
       assert.ok(existsSync(join(REPO, plugin.skills[0], 'SKILL.md')))
     }
   })
+
+  it('the ratchet template suppression rule flags unexplained @ts-ignore while allowing explained external reasons', (t) => {
+    const dir = sandbox(t)
+    const cfg = JSON.parse(readFileSync(join(TEMPLATES, 'ratchet.config.json'), 'utf8'))
+    const rule = cfg.rules.find(r => r.id === 'no-unexplained-ts-suppression')
+    assert.ok(rule)
+    write(dir, 'scripts/governance/ratchet.config.json', JSON.stringify({
+      baseline: 'scripts/governance/ratchet.baseline.json',
+      rules: [{ ...rule, allowEmpty: false }],
+    }))
+    write(dir, 'src/ok.ts', '// @ts-expect-error: V8 bug in Node 18\nexport const a = 1\n')
+    assert.equal(run('ratchet-baseline.mjs', ['--init'], dir).code, 0)
+    assert.equal(run('ratchet-baseline.mjs', [], dir).code, 0)
+
+    // Negative control: bare @ts-ignore fails
+    write(dir, 'src/bad.ts', '// @ts-ignore\nexport const b = 2\n')
+    const bad = run('ratchet-baseline.mjs', [], dir)
+    assert.equal(bad.code, 1)
+    assert.match(bad.err, /no-unexplained-ts-suppression/u)
+  })
+})
+
+describe('four-skill suite standalone isolation', () => {
+  const SKILLS = ['sustainable-engineering', 'doc-stewardship', 'unslop', 'adversarial-review']
+
+  const copyTree = (src, dest) => {
+    mkdirSync(dest, { recursive: true })
+    for (const entry of readdirSync(src, { withFileTypes: true })) {
+      const from = join(src, entry.name)
+      const to = join(dest, entry.name)
+      if (entry.isDirectory()) copyTree(from, to)
+      else copyFileSync(from, to)
+    }
+  }
+
+  const walkMarkdown = (dir, out = []) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const full = join(dir, entry.name)
+      if (entry.isDirectory()) walkMarkdown(full, out)
+      else if (entry.name.endsWith('.md')) out.push(full)
+    }
+    return out
+  }
+
+  for (const skill of SKILLS) {
+    it(`${skill} has valid frontmatter, zero sibling links, and resolves all links when copied alone`, (t) => {
+      const dir = sandbox(t)
+      const dest = join(dir, 'skills', skill)
+      copyTree(resolve(REPO, 'skills', skill), dest)
+
+      const entry = readFileSync(join(dest, 'SKILL.md'), 'utf8')
+      const fm = /^---\n([\s\S]*?)\n---\n/u.exec(entry)
+      assert.ok(fm, `${skill}/SKILL.md missing YAML frontmatter`)
+      assert.match(fm[1], new RegExp(`^name:\\s*${skill}\\s*$`, 'mu'))
+      assert.match(fm[1], /^description:\s*\S+/mu)
+
+      const siblings = SKILLS.filter(other => other !== skill)
+      for (const md of walkMarkdown(dest)) {
+        const text = readFileSync(md, 'utf8')
+        for (const other of siblings) {
+          assert.doesNotMatch(text, new RegExp(`\\.\\./${other}\\b`, 'u'), `${md} must not link to sibling skill ${other}`)
+        }
+      }
+
+      const links = run('verify-md-links.mjs', ['--root', dir], dir)
+      assert.equal(links.code, 0, `${skill} isolated link check failed: ${links.err}`)
+    })
+  }
 })
 
 describe('docs-context (doc-stewardship)', () => {

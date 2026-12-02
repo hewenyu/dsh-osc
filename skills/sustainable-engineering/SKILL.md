@@ -5,16 +5,16 @@ description: Use when a repository changed by humans and AI agents must stay mai
 
 # Sustainable Engineering
 
-Keep a long-lived repository maintainable while many sessions, human and agent, change it. The method separates current facts from decision rationale, gives every fact one home, keeps always-loaded instructions small, and turns recurring lessons into executed checks. It is adapted from the practices of [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) and stated here without stack assumptions.
+Keep a long-lived repository maintainable across many human and agent sessions. The method separates current facts from rationale, gives each fact one home, keeps standing instructions small, and turns recurring lessons into executed checks. Adapted from [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) and [pstack](https://github.com/cursor/plugins/tree/main/pstack) without stack assumptions.
 
 ## Why repositories collapse
 
-1. A new session has no memory of past requirements, so it infers intent from code.
+1. A new session lacks past context, so it infers intent from code.
 2. It optimizes locally, bypassing conventions it cannot see.
-3. It does not know which approaches already failed, so it reintroduces them.
-4. Each patch adds a branch, a copy, or a global; nobody dares refactor; the next session infers worse intent from worse code.
+3. Unaware of failed approaches, it reintroduces them.
+4. Each patch adds a branch, copy, or global; nobody dares refactor; the next session infers worse intent from worse code.
 
-The loop breaks only when the missing context lives in the repository, in a place each session reads, and when violations fail a check instead of waiting for a careful reviewer. Checks enforce what is mechanically checkable; architecture boundaries and test strength still rely on review and project-specific gates.
+The loop breaks only when context lives in a place every session reads and violations fail an executed check. Checks enforce what is mechanically checkable; architecture boundaries and test strength still rely on review and project-specific gates.
 
 ## The model
 

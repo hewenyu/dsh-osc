@@ -1,14 +1,16 @@
 # AGENTS.md
 
-This repository publishes two independent Agent Skills: `sustainable-engineering` (core governance) and `doc-stewardship` (optional small-model documentation steward). Read [sustainable-engineering/SKILL.md](skills/sustainable-engineering/SKILL.md) before changing anything under `skills/`.
+This repository publishes four independent Agent Skills: `sustainable-engineering` (core governance), `doc-stewardship` (small-model documentation steward), `unslop` (comment routing and prose hygiene), and `adversarial-review` (read-only breaker and blast-radius proof). Read [sustainable-engineering/SKILL.md](skills/sustainable-engineering/SKILL.md) before changing anything under `skills/`.
 
 ## Layout
 
 ```
 skills/
   sustainable-engineering/   core governance skill (SKILL.md, 7 references, 13 templates, 4 scripts)
-  doc-stewardship/           independent companion skill (SKILL.md, 2 references, 1 template, docs-context.mjs)
-tests/                       script tests: passing cases and negative controls
+  doc-stewardship/           companion skill (SKILL.md, 2 references, 1 template, docs-context.mjs)
+  unslop/                    companion skill (SKILL.md, 2 references: comment routing & prose unslop)
+  adversarial-review/        companion skill (SKILL.md, 2 references: interrogate & blast-radius proof)
+tests/                       script and skill isolation tests: passing cases and negative controls
 .agents/notes/               decision records for this repository
 .github/                     CI and this repository's word-budget manifest
 .claude-plugin/              Claude Code marketplace entries (one plugin per skill)
@@ -25,15 +27,15 @@ node skills/sustainable-engineering/scripts/verify-agent-notes.mjs
 
 ## Conventions
 
-- **Entry word budgets per skill:** `skills/sustainable-engineering/SKILL.md` stays between 900 and 1,500 words; `skills/doc-stewardship/SKILL.md` stays between 500 and 800 words ([rationale](.agents/notes/implemented/architecture/2026-11-28-independent-core-and-doc-stewardship-skills.md)). Depth goes into one `references/` file.
-- **Independent skill installation.** Never link across sibling skill directories (`../sustainable-engineering` or `../doc-stewardship`) or share runtime script imports. Each skill under `skills/` must run when copied alone.
+- **Entry word budgets per skill:** `skills/sustainable-engineering/SKILL.md` stays between 900 and 1,500 words; each companion `SKILL.md` (`doc-stewardship`, `unslop`, `adversarial-review`) stays between 500 and 800 words ([two-skill baseline](.agents/notes/implemented/architecture/2026-11-28-independent-core-and-doc-stewardship-skills.md), [four-skill expansion](.agents/notes/implemented/architecture/2026-12-02-unslop-and-adversarial-review-skills.md)). Depth goes into one `references/` file.
+- **Independent skill installation.** Never link across sibling skill directories (`../<other-skill>`) or share runtime script imports. Every skill under `skills/` must work when copied alone.
 - **One home per fact across references.** Search before adding; link instead of restating.
-- **Stack-agnostic.** Examples use more than one language; cite [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) as provenance, never as a requirement.
+- **Stack-agnostic.** Examples use more than one language; cite [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) and [pstack](https://github.com/cursor/plugins/tree/main/pstack) as provenance, never as requirements.
 - **Scripts are standalone** `.mjs` files using only `node:` built-ins, Node.js 18+, with `--help`, `--version`, and exit codes 0 ok, 1 violation, 2 usage ([rationale](.agents/notes/implemented/architecture/2026-11-23-standalone-zero-dependency-scripts.md)).
 - **Every script change adds passing and negative-control tests** in `tests/scripts.test.mjs`, run in a temporary directory removed on teardown.
 - **Templates must pass the scripts.** Keep note templates, budget manifest, ratchet config, and ownership manifest valid.
 - **`README.md` (Chinese) and `README.en.md` (English) stay aligned** on install paths and core claims.
-- **Prose rules** from [information-architecture.md](skills/sustainable-engineering/references/information-architecture.md) apply: current state, exact names, no reasoning transcripts.
+- **Prose rules** from [information-architecture.md](skills/sustainable-engineering/references/information-architecture.md) apply: default no comments, current state, exact names, no reasoning transcripts or AI filler.
 
 ## Editing these instructions
 

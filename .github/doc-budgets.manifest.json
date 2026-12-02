@@ -1,5 +1,5 @@
 {
-  "//": "Word ceilings for this repository (CJK characters count as words). Core SKILL.md is capped at 1,500; companion doc-stewardship SKILL.md is capped at 800 for small-model efficiency; each reference holds one topic within its cap. Over budget: relocate first, condense second, raise last with a justification in the PR.",
+  "//": "Word ceilings for this repository (CJK characters count as words). Core SKILL.md is capped at 1,500; companion SKILL.md entries stay within 800; each reference holds one topic within its cap. Over budget: relocate first, condense second, raise last with a justification in the PR.",
   "AGENTS.md": 600,
   "README.md": 2300,
   "skills/sustainable-engineering/SKILL.md": 1500,
@@ -12,5 +12,11 @@
   "skills/sustainable-engineering/references/review-and-audit.md": 1200,
   "skills/doc-stewardship/SKILL.md": 800,
   "skills/doc-stewardship/references/stewardship-workflows.md": 1200,
-  "skills/doc-stewardship/references/ownership-routing.md": 1000
+  "skills/doc-stewardship/references/ownership-routing.md": 1000,
+  "skills/unslop/SKILL.md": 800,
+  "skills/unslop/references/comment-hygiene.md": 1000,
+  "skills/unslop/references/prose-unslop.md": 1000,
+  "skills/adversarial-review/SKILL.md": 800,
+  "skills/adversarial-review/references/interrogate-protocol.md": 1000,
+  "skills/adversarial-review/references/blast-radius-proof.md": 1000
 }
