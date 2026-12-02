@@ -1453,7 +1453,7 @@ describe('templates compose into the adoption rungs', () => {
     }
   })
 
-  it('the ratchet template suppression rule flags unexplained @ts-ignore while allowing explained external reasons', (t) => {
+  it('the ratchet template suppression rule flags unexplained, block-escaped, and whitespace-padded @ts-ignore while allowing explained comments and string literals', (t) => {
     const dir = sandbox(t)
     const cfg = JSON.parse(readFileSync(join(TEMPLATES, 'ratchet.config.json'), 'utf8'))
     const rule = cfg.rules.find(r => r.id === 'no-unexplained-ts-suppression')
@@ -1462,17 +1462,62 @@ describe('templates compose into the adoption rungs', () => {
       baseline: 'scripts/governance/ratchet.baseline.json',
       rules: [{ ...rule, allowEmpty: false }],
     }))
-    write(dir, 'src/ok.ts', '// @ts-expect-error: V8 bug in Node 18\nexport const a = 1\n')
+    write(dir, 'src/ok.ts', [
+      '// @ts-expect-error: V8 bug in Node 18',
+      '/* @ts-expect-error: V8 bug in Node 18 */',
+      "const tag = '@ts-ignore'",
+      "const url = 'https://example.test/@ts-ignore'",
+      'export const a = 1',
+      '',
+    ].join('\n'))
     assert.equal(run('ratchet-baseline.mjs', ['--init'], dir).code, 0)
     assert.equal(run('ratchet-baseline.mjs', [], dir).code, 0)
 
-    // Negative control: bare @ts-ignore fails
-    write(dir, 'src/bad.ts', '// @ts-ignore\nexport const b = 2\n')
-    const bad = run('ratchet-baseline.mjs', [], dir)
-    assert.equal(bad.code, 1)
-    assert.match(bad.err, /no-unexplained-ts-suppression/u)
+    for (const invalid of [
+      '// @ts-ignore\nexport const b = 2\n',
+      '/* @ts-ignore: */ const okay = 1;\nconst value: number = "bad";\n',
+      '// @ts-ignore: todo    \nconst value: number = "bad";\n',
+    ]) {
+      write(dir, 'src/bad.ts', invalid)
+      const bad = run('ratchet-baseline.mjs', [], dir)
+      assert.equal(bad.code, 1, `expected suppression failure for:\n${invalid}`)
+      assert.match(bad.err, /no-unexplained-ts-suppression/u)
+    }
   })
 })
+
+/** Parse constrained YAML frontmatter (plain scalars, quoted strings, and > / | block scalars) and reject illegal unquoted ": ". */
+function parseSkillFrontmatter(text) {
+  const match = /^---\n([\s\S]*?)\n---\n/u.exec(text)
+  if (!match) throw new Error('missing YAML frontmatter delimiter')
+  const lines = match[1].split('\n')
+  const map = {}
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]
+    if (line.trim() === '' || line.trim().startsWith('#')) continue
+    const kv = /^([A-Za-z0-9_-]+):(?:[ \t]+(.*))?$/u.exec(line)
+    if (!kv) throw new Error(`invalid YAML mapping line ${i + 1}: ${line}`)
+    const [, key, rawVal = ''] = kv
+    const val = rawVal.trim()
+    if (/^[>|][+-]?$/u.test(val)) {
+      const body = []
+      while (i + 1 < lines.length && (/^[ \t]+\S/u.test(lines[i + 1]) || lines[i + 1].trim() === '')) {
+        body.push(lines[++i].trim())
+      }
+      if (body.filter(Boolean).length === 0) throw new Error(`empty block scalar for ${key}`)
+      map[key] = body.filter(Boolean).join(' ')
+    } else if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+      map[key] = val.slice(1, -1)
+    } else {
+      if (val.length === 0) throw new Error(`empty scalar for ${key}`)
+      if (/:(?:\s|$)/u.test(val) || /^[[\]{}&*!|>%@`]/u.test(val)) {
+        throw new Error(`illegal unquoted YAML scalar for ${key}: ${val}`)
+      }
+      map[key] = val
+    }
+  }
+  return map
+}
 
 describe('four-skill suite standalone isolation', () => {
   const SKILLS = ['sustainable-engineering', 'doc-stewardship', 'unslop', 'adversarial-review']
@@ -1496,17 +1541,22 @@ describe('four-skill suite standalone isolation', () => {
     return out
   }
 
+  it('negative control: frontmatter validator rejects unquoted colon-space scalars', () => {
+    assert.throws(
+      () => parseSkillFrontmatter('---\nname: x\ndescription: Strictly read-only: keeps findings.\n---\n# X\n'),
+      /illegal unquoted YAML scalar/u,
+    )
+  })
+
   for (const skill of SKILLS) {
-    it(`${skill} has valid frontmatter, zero sibling links, and resolves all links when copied alone`, (t) => {
+    it(`${skill} has valid YAML frontmatter, zero sibling links, and resolves all links when copied alone`, (t) => {
       const dir = sandbox(t)
       const dest = join(dir, 'skills', skill)
       copyTree(resolve(REPO, 'skills', skill), dest)
 
-      const entry = readFileSync(join(dest, 'SKILL.md'), 'utf8')
-      const fm = /^---\n([\s\S]*?)\n---\n/u.exec(entry)
-      assert.ok(fm, `${skill}/SKILL.md missing YAML frontmatter`)
-      assert.match(fm[1], new RegExp(`^name:\\s*${skill}\\s*$`, 'mu'))
-      assert.match(fm[1], /^description:\s*\S+/mu)
+      const fm = parseSkillFrontmatter(readFileSync(join(dest, 'SKILL.md'), 'utf8'))
+      assert.equal(fm.name, skill)
+      assert.ok(typeof fm.description === 'string' && fm.description.length > 20)
 
       const siblings = SKILLS.filter(other => other !== skill)
       for (const md of walkMarkdown(dest)) {

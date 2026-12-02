@@ -8,7 +8,7 @@ The session that wrote a change shares the exact assumptions that caused its bug
 
 ## Preparing isolated scope
 
-- **Committed branch diff:** pass the comparison range (`git merge-base <base> HEAD..HEAD`).
+- **Committed branch diff:** pass the merge-base comparison (`git diff <base>...HEAD`, or resolve `base_sha=$(git merge-base <base> HEAD)` and inspect `"$base_sha..HEAD"`).
 - **Uncommitted working-tree changes:** if spawning parallel workers in separate worktrees, copy staged, unstaged, and untracked diff artifacts into each throwaway worktree so adversaries test the exact code under review; otherwise run read-only adversaries that keep temporary probe scripts in `mktemp -d` outside the repository.
 - **Designs and plans (before code exists):** adversaries probe the *current* codebase with small scripts or throwaway prototypes to falsify assumptions in the proposal (for example, proving an API does not preserve ordering under concurrency).
 

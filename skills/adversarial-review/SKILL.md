@@ -1,6 +1,10 @@
 ---
 name: adversarial-review
-description: Use for adversarial PR or design reviews, multi-model interrogation ("break this diff", "challenge this", "find blind spots"), or blast-radius analysis ("what else could this break"). Strictly read-only: keeps only findings proven by running code and proves the core safety fact beyond grep. Independently installable skill.
+description: >-
+  Use for adversarial PR or design reviews, multi-model interrogation ("break this diff",
+  "challenge this", "find blind spots"), or blast-radius analysis ("what else could this break").
+  Strictly read-only: keeps only findings proven by running code and proves the core safety fact
+  beyond grep. Independently installable skill.
 ---
 
 # Adversarial Review: Interrogate and Blast Radius

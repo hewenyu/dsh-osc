@@ -37,7 +37,7 @@ npx skills add hewenyu/dsh-osc -g       # 安装到用户全局
 
 ```text
 /plugin marketplace add hewenyu/dsh-osc
-/plugin install sustainable-engineering@dsh-osc   # 核心治理（必装）
+/plugin install sustainable-engineering@dsh-osc   # 核心治理（推荐基础）
 /plugin install doc-stewardship@dsh-osc           # 可选：小模型增量文档管家与上下文路由
 /plugin install unslop@dsh-osc                    # 可选：PR 前去废话注释（四向分流）与去 AI 腔
 /plugin install adversarial-review@dsh-osc        # 可选：只读对抗破壁审查与爆炸半径实证
@@ -52,7 +52,7 @@ DEST=~/.agents/skills             # Codex 用户全局；Antigravity 用 ~/.gemi
   mkdir -p "$DEST"; cp -R "$TMP/skills/sustainable-engineering" "$DEST/" )
 ```
 
-- **四个独立 Skill 按需装配**：核心 [sustainable-engineering](skills/sustainable-engineering/SKILL.md) 外，可按需复制 [doc-stewardship](skills/doc-stewardship/SKILL.md)、[unslop](skills/unslop/SKILL.md)、[adversarial-review](skills/adversarial-review/SKILL.md)（零跨目录耦合，可单独使用）。
+- **四个独立 Skill 按需装配**：核心 [sustainable-engineering](skills/sustainable-engineering/SKILL.md) 外，可按需复制 [doc-stewardship](skills/doc-stewardship/SKILL.md)、[unslop](skills/unslop/SKILL.md)、[adversarial-review](skills/adversarial-review/SKILL.md)（互不依赖）。
 - **路径**：Codex 用 `~/.agents/skills/` 或 `.agents/skills/`；Antigravity 用 `~/.gemini/config/skills/` 或 `.agents/skills/`。
 
 </details>
@@ -195,7 +195,7 @@ node "$S/ratchet-baseline.mjs" --root . --help
 
 本仓库按自身规则维护（[AGENTS.md](AGENTS.md)、[.agents/notes/](.agents/notes/README.md)）：
 
-- **155 项正/反向对照与隔离测试**（Node 18 / 22+ CI 验证）
+- **156 项正/反向对照与隔离测试**（Node 18 / 22+ CI 验证）
 - **Claude Code / Codex / Antigravity 三方对抗评审通过**
 
 ---

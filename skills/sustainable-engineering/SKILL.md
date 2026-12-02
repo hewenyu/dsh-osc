@@ -39,7 +39,7 @@ Tests guard the present. Notes guard the future. Postmortems turn each escape in
 8. **Prove every guard fails.** Introduce the regression, watch the check go red, revert.
 9. **Apply the five defensive habits:** explicit correctness over timing; one source of truth and named owners; extension through registered seams; change face equals review face; falsifiable evidence through the real entry path. [Details](references/defensive-habits.md).
 10. **Released external formats are append-only; dead internal shims are deleted.** Ship adjacent migrations for external data/wire contracts; delete obsolete internal helpers when migrating callers. [Details](references/evolution-and-incidents.md).
-11. **Default to no comments; route prose to its home.** Reshape confusing code; encode warning comments into types, tests, or ratchets; put contracts in `docs/` and rationale in `.agents/notes/`; keep only external quirks, public SDK docstrings, explained directives, and license headers. Write exact names without reasoning transcripts or AI filler.
+11. **Default to no comments; route prose to its home.** Reshape confusing code; encode warning comments into types, tests, or ratchets; put contracts in `docs/` and rationale in `.agents/notes/`; keep only external quirks, public SDK docstrings, formatter or explained directives, license headers, and one-line note/issue links. Write exact names without reasoning transcripts or AI filler.
 
 ## Workflow A: bootstrap governance
 

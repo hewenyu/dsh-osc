@@ -53,11 +53,24 @@
     },
     {
       "id": "no-unexplained-ts-suppression",
-      "pattern": "@ts-(?:ignore|expect-error)(?!\\s*(?::|--|—)\\s*\\S.{7,})",
+      "pattern": "(?:\\/\\/+|\\/\\*|^\\s*\\*)\\s*@ts-(?:ignore|expect-error)\\b(?![ \\t]*(?::|--|—)[ \\t]*(?!\\*\\/)\\S(?:(?!\\*\\/)[^\\r\\n]){6,}(?!\\*\\/)(?<!\\*)\\S)",
       "include": ["**/*.{ts,tsx,mts,cts}"],
       "allowEmpty": true,
-      "mustMatch": ["// @ts-ignore", "// @ts-expect-error", "// @ts-ignore: todo"],
-      "mustNotMatch": ["// @ts-expect-error: V8 bug in Node 18", "// @ts-expect-error -- upstream type omits signal option", "const tag = 'ts-ignore'"],
+      "mustMatch": [
+        "// @ts-ignore",
+        "// @ts-expect-error",
+        "// @ts-ignore: todo",
+        "// @ts-ignore: todo    ",
+        "/* @ts-ignore: */ const okay = 1;",
+        " * @ts-ignore"
+      ],
+      "mustNotMatch": [
+        "// @ts-expect-error: V8 bug in Node 18",
+        "// @ts-expect-error -- upstream type omits signal option",
+        "/* @ts-expect-error: V8 bug in Node 18 */",
+        "const tag = '@ts-ignore'",
+        "const url = 'https://example.test/@ts-ignore'"
+      ],
       "message": "Fix the underlying type at the boundary, or use `@ts-expect-error: <concrete external reason>`."
     }
   ]
