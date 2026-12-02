@@ -30,9 +30,9 @@ Updating the owning note satisfies the rule. Never create a second note for the 
   archived/{class}/yyyy-mm-dd-topic.md
 ```
 
-- **Lifecycle** is the top folder; a note moves between folders as its status changes. A chosen design, with what it beat under Alternatives, goes in `implemented/`. A standalone `rejected/` note is for a proposal declined while the status quo stayed; never write both for one decision.
-- **Class** is a closed set: `feature`, `bug-fix`, `simplification`, `architecture` (structure of shipped source), `process` (tooling and policy around the code), `testing`. `refactor` is deliberately absent: "does observable behavior change?" already sorts it. A fix that introduces a new seam or owner is `architecture`; `bug-fix` is for fixes inside the existing structure.
-- **Date** is when the topic was first proposed. It never changes when the note moves. When recording an older decision whose date git history cannot recover, use today's date and state the reconstruction in `## Problem`; never invent a past date.
+- **Lifecycle** is the top folder; notes move as status changes. Chosen designs (with what they beat) live in `implemented/`. Standalone `rejected/` notes record declined proposals when the status quo stayed; never write both for one decision.
+- **Class** is a closed set: `feature`, `bug-fix`, `simplification`, `architecture` (shipped source structure), `process` (tooling and policy), `testing`. `refactor` is absent: "does observable behavior change?" sorts it. Fixes introducing a new seam or owner are `architecture`; `bug-fix` stays inside existing structure.
+- **Date** is the initial proposal date and never changes on move. For older decisions whose date Git cannot recover, use today's date and note the reconstruction in `## Problem`.
 - **Title** names the chosen option and the one it beat ("SQLite, not Redis, for local job state"), so a search for either finds it.
 - **No `INDEX.md`.** A central index duplicates what paths already encode, and every branch that adds a note edits the same file, so parallel branches and parallel agents conflict on it. Browse the folders, or `grep -r` / `rg`.
 - Cross-references are relative Markdown links, never prose like "see the caching note", so a link checker can verify them.
@@ -83,10 +83,10 @@ A superseded implemented note may merge into its current owner only when the own
 
 ## Workflow inside a change
 
-1. Search live lifecycles before designing (`rg -l -i "<term>" .agents/notes/{implemented,rejected,proposed} | xargs head -n 3`); open matches and never re-propose a rejected option without stronger evidence. Search `archived/` only on purpose.
+1. Search live lifecycles before designing (`rg -l -i "<term>" .agents/notes/{implemented,rejected,proposed} | xargs head -n 3`); open matches and never re-propose a rejected option without stronger evidence. Answer "why was X built this way?" from notes, commits, and PR records — never by guessing from code — marking inferences and unanswered gaps explicitly.
 2. Open a `proposed/` note for substantial work and review it before building.
 3. Move it to `implemented/` in present tense once its stated scope ships, and link it from the `AGENTS.md` rule or module README that states the resulting rule.
 
 ## Provenance
 
-[DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) `.agents/notes/README.md`, `.agents/notes/implemented/AGENTS.md`, and `scripts/verify-agent-note-format.ts`, which keep well over a thousand bilingual notes navigable under this scheme without an index.
+[DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) `.agents/notes/README.md`, `.agents/notes/implemented/AGENTS.md`, and `scripts/verify-agent-note-format.ts` (over a thousand bilingual notes without an index), complemented by rationale-from-record rules adapted from [pstack](https://github.com/cursor/plugins/tree/main/pstack).

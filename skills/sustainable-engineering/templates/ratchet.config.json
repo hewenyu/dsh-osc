@@ -50,6 +50,15 @@
       "mustMatch": ["let v = parse(s).unwrap();"],
       "mustNotMatch": ["let v = parse(s)?;", "let v = parse(s).unwrap_or_default();"],
       "message": "Propagate the error with `?` or handle it; `unwrap()` turns a recoverable failure into a panic."
+    },
+    {
+      "id": "no-unexplained-ts-suppression",
+      "pattern": "@ts-(?:ignore|expect-error)(?!\\s*(?::|--|—)\\s*\\S.{7,})",
+      "include": ["**/*.{ts,tsx,mts,cts}"],
+      "allowEmpty": true,
+      "mustMatch": ["// @ts-ignore", "// @ts-expect-error", "// @ts-ignore: todo"],
+      "mustNotMatch": ["// @ts-expect-error: V8 bug in Node 18", "// @ts-expect-error -- upstream type omits signal option", "const tag = 'ts-ignore'"],
+      "message": "Fix the underlying type at the boundary, or use `@ts-expect-error: <concrete external reason>`."
     }
   ]
 }

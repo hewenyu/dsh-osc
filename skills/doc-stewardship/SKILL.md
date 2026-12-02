@@ -21,7 +21,7 @@ Use after a PR merges (or on a PR branch before merge) to verify and repair docu
 1. **Require a bounded dispatch:** base ref or commit range, changed paths, allowed edit areas, and role (if configured).
 2. **Compute declared context first:** run `node scripts/governance/docs-context.mjs --base <ref> --role doc-steward` (or from this skill's `scripts/` directory with `--root <repo>`). Read every listed `AGENTS.md`, owning doc, role doc, and pinned rationale note before editing.
 3. **Check unmapped paths:** an unmapped path means "no declared owner", not "no docs affected." Inspect it briefly when it changes a public CLI, API, config, or error contract.
-4. **Verify against real code:** compare every touched and untouched review candidate against the actual diff. Update current-state docs in present tense, replace drifted hand-copied catalogs with links or generator updates, and remove history phrases ("previously", "we decided") from current-state docs.
+4. **Verify against real code:** compare every touched and untouched review candidate against the actual diff. Update current-state docs in present tense, relocate misplaced module/public contract prose out of source comments into `docs/` (flagging historical rationale walls for `.agents/notes/`), replace drifted hand-copied catalogs with links or generator updates, and strip history phrases ("previously", "we decided") and AI filler.
 5. **Run repository checks:** run the repository's existing doc budget, link, note, and generator `--check` commands (only what the repository configures). Report only commands actually run.
 6. **Return a bounded handoff:** changed docs, commands run with results, and any `static lead` items requiring a deeper reviewer.
 

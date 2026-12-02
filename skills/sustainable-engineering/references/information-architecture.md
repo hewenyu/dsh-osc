@@ -15,11 +15,11 @@ Facts and rationale are separated because they decay differently. A current-stat
 ## AGENTS.md hierarchy
 
 - **Root `AGENTS.md`**: standing orders only. Each rule is one to three lines and links the document that owns its detail. Typical sections: one-paragraph orientation, repository layout, commands, conventions, review rules, how to edit this file. Starter: [templates/AGENTS.md](../templates/AGENTS.md).
-- **Subtree `AGENTS.md`** (`packages/AGENTS.md`, `docs/AGENTS.md`, `.agents/notes/implemented/AGENTS.md`): rules that apply only inside that directory. Never repeat a root rule in a subtree file. Claude Code loads nested files when working in that subtree; agents that only walk upward from where they start (Antigravity, Codex outside its startup path) do not, so the root file's layout section names each subtree `AGENTS.md` and says when to read it. Antigravity can also scope a rule with a glob-triggered `.agents/rules/*.md`.
-- **`CLAUDE.md` imports `@AGENTS.md`** at every level that has an `AGENTS.md`: create a one-line `CLAUDE.md` containing `@AGENTS.md`. One source file serves Claude Code (reads `CLAUDE.md` and expands `@AGENTS.md`), Codex, and Antigravity (read `AGENTS.md`), without relying on filesystem symlinks that break across Windows checkouts, archive exports, and tools that do not follow links. For a tool that expects another name, such as Gemini CLI's `GEMINI.md`, point its context-file setting at `AGENTS.md` or use its file-import syntax. If a `CLAUDE.md` with different content already exists, merge its unique rules into `AGENTS.md` first, then replace it with `@AGENTS.md`.
-- **Dense rule format.** Bold lead clause stating the rule, then the condition or exception, then a link: `**Shared state has one named owner.** No module-level singletons ([why](docs/defensive-patterns.md)).` The link carries the explanation so the always-loaded file stays small.
+- **Subtree `AGENTS.md`** (`packages/AGENTS.md`, `docs/AGENTS.md`, `.agents/notes/implemented/AGENTS.md`): rules specific to that directory; never repeat root rules. Claude Code loads nested files in that subtree; agents walking only upward from startup (Antigravity, Codex outside its startup path) need root layout pointers or glob-scoped `.agents/rules/*.md`.
+- **`CLAUDE.md` imports `@AGENTS.md`** at every level with an `AGENTS.md` (one line: `@AGENTS.md`). One source serves Claude Code, Codex, and Antigravity without symlinks that break on Windows or archives; point other tools (like `GEMINI.md`) via config or file imports. Merge any pre-existing `CLAUDE.md` rules into `AGENTS.md` first.
+- **Dense rule format.** Bold lead clause, condition/exception, then link: `**Shared state has one named owner.** No module-level singletons ([why](docs/defensive-patterns.md)).`
 
-DeepSeek Harness keeps a root file of about 2,000 words over a 50-package monorepo by applying this format to roughly 40 rules.
+DeepSeek Harness keeps a ~2,000-word root file over a 50-package monorepo across ~40 rules.
 
 ## One home per fact
 
@@ -34,17 +34,16 @@ Every fact has one owning document, chosen by its kind; everywhere else links to
 - A bug's story → `docs/postmortem/` (see [evolution-and-incidents.md](evolution-and-incidents.md)).
 - Anything a generator can produce from source (API tables, CLI help, config catalogs) → generated file with a freshness check, never hand-written (see [mechanical-enforcement.md](mechanical-enforcement.md)). Until a generator exists, delete a drifted hand-copied catalog and link the source file that owns it (the route table, the config schema).
 
-A document describes its own subject in detail and its direct children only by purpose; lower-level detail is a link to the child's owner. Duplicated rules drift: when two copies disagree, agents pick one at random.
+A document describes its own subject in detail and its direct children only by purpose; lower-level detail is a link to the child's owner. Keep **one Diátaxis mode per document** — Reference (`architecture.md`, module contracts), How-to (`cookbook/`), Explanation (`.agents/notes/`, `postmortem/`), or Tutorial — splitting and linking rather than mixing modes. Duplicated rules drift: when two copies disagree, agents pick one at random.
 
-## Prose rules
+## Prose and comment rules
 
-These keep documents short enough to be read and precise enough to be followed:
+Code is checked by compilers and tests; comments are checked by nothing, so stale comments actively mislead future agents:
 
-- **Current state only** outside postmortems, notes, and changelogs. "Previously", "now", "no longer", "new in v2" mark history in a current-state document.
-- **Name the exact thing.** The function, file, field, command, or error code, not a metaphor or a vague noun ("the surface", "the layer").
-- **No reasoning transcripts** in comments or docs. Keep the contract (behavior, failure, timing, ownership, consequence); delete the narration of how it was derived, test walkthroughs, and review history. This is the "chain-of-thought leakage" failure typical of agent-written code.
-- **Comments state non-obvious contracts.** Do not restate what code says; do not explain distant behavior; link the rationale.
-- **No status annotations** ("implemented!", "future: …") in prose or diagrams.
+- **Default to no comments; route every tempting comment four ways:** (1) *explains confusing code* → reshape names, functions, or types and delete the comment (never dump function-by-function narration into `docs/`); (2) *warns "do not remove / call X first"* → encode into types, tests, or a ratchet ([mechanical-enforcement.md](mechanical-enforcement.md)); (3) *module or public behavior contract* → `docs/` (single prose contract; if `docs/` and code disagree, check tests and notes to resolve whether docs drifted or code broke the contract); (4) *why and rejected options* → `.agents/notes/`. Keep comments only for external vendor/platform/protocol quirks, public SDK signature docstrings, explained linter/formatter directives, license headers, or a one-line pointer to an owning note.
+- **Current state only** outside postmortems, notes, and changelogs. Delete "previously", "now", "no longer", and status tags ("implemented!", "future: …").
+- **Name the exact thing.** Function, file, field, command, or error code — never a metaphor ("surface", "substrate", "landscape") or AI filler ("serves as", "not just X, but Y").
+- **No reasoning transcripts.** Delete derivation narration, test walkthroughs, and review history.
 - **Reserve emphasis** for the clause that changes behavior.
 
 ### Slop checklist

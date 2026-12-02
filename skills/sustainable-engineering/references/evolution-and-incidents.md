@@ -15,6 +15,7 @@ Rules:
 - **Databases use a monotonic schema version** and forward-only migrations; never edit an applied migration file.
 - **Keep historical fixtures.** Tests replay old-version data through the current reader to prove the migration chain still works.
 - **Record each breaking change immediately** in an upgrade guide or changelog entry while the context is fresh.
+- **Delete dead internal shims in the same wave.** Append-only applies to *released* external persistence, wire protocols, and public APIs — never to unshipped internal helpers. When changing an internal interface, migrate all callers and delete the old internal path in one wave so agents do not copy obsolete code.
 
 The decision to evolve (why `v3`, what it replaced, which alternatives lost) is an Agent Note, see [agent-notes.md](agent-notes.md). The format's current schema is a `docs/` fact. The old schema stays in a historical-formats reference.
 
