@@ -24,3 +24,4 @@ AI agents routinely pollute diffs with redundant comments that drift from code, 
 
 - Downstream teams can install `sustainable-engineering` alone or add any subset of `doc-stewardship`, `unslop`, and `adversarial-review` with zero cross-skill link or runtime coupling.
 - `tests/scripts.test.mjs` verifies standalone isolation, frontmatter, and link resolution for all four skills independently.
+- Follow-up: [2026-12-21-plain-language-in-existing-skills.md](2026-12-21-plain-language-in-existing-skills.md) adds an upfront read-only deliverable gate to `unslop` so reply-only plain-language explanations and pasted-text rewrites never trigger mutating diff or comment passes.

@@ -63,8 +63,8 @@ function commitAll(dir, message = 'commit') {
 
 const SCRIPT_NAMES = ['verify-doc-budgets.mjs', 'verify-agent-notes.mjs', 'ratchet-baseline.mjs', 'verify-md-links.mjs']
 const ALL_SCRIPTS = [
-  ...SCRIPT_NAMES.map(script => ({ dir: SCRIPTS, script, skill: 'sustainable-engineering', version: '1.2.0' })),
-  { dir: STEWARD_SCRIPTS, script: 'docs-context.mjs', skill: 'doc-stewardship', version: '1.1.0' },
+  ...SCRIPT_NAMES.map(script => ({ dir: SCRIPTS, script, skill: 'sustainable-engineering', version: '1.3.0' })),
+  { dir: STEWARD_SCRIPTS, script: 'docs-context.mjs', skill: 'doc-stewardship', version: '1.2.0' },
 ]
 
 describe('every script', () => {
@@ -1574,6 +1574,43 @@ describe('four-skill suite standalone isolation', () => {
       assert.equal(links.code, 0, `${skill} isolated link check failed: ${links.err}`)
     })
   }
+
+  function findReferenceWiringIssues(rootDir, manifestRelPath) {
+    const manifest = JSON.parse(readFileSync(join(rootDir, manifestRelPath), 'utf8'))
+    const issues = []
+    for (const skill of SKILLS) {
+      const skillDir = join(rootDir, 'skills', skill)
+      const refsDir = join(skillDir, 'references')
+      if (!existsSync(refsDir)) continue
+      const entryText = readFileSync(join(skillDir, 'SKILL.md'), 'utf8')
+      for (const entry of readdirSync(refsDir, { withFileTypes: true })) {
+        if (!entry.isFile() || !entry.name.endsWith('.md')) continue
+        const relFromRepo = `skills/${skill}/references/${entry.name}`
+        const relFromSkill = `references/${entry.name}`
+        if (typeof manifest[relFromRepo] !== 'number') {
+          issues.push(`unbudgeted reference: ${relFromRepo}`)
+        }
+        if (!entryText.includes(`(${relFromSkill})`)) {
+          issues.push(`unlinked reference in ${skill}/SKILL.md: ${relFromSkill}`)
+        }
+      }
+    }
+    return issues
+  }
+
+  it('every skill reference file is budgeted in .github/doc-budgets.manifest.json and linked from its owning SKILL.md', () => {
+    assert.deepEqual(findReferenceWiringIssues(REPO, '.github/doc-budgets.manifest.json'), [])
+  })
+
+  it('negative control: reference wiring check rejects unbudgeted or orphaned reference files', (t) => {
+    const dir = sandbox(t)
+    copyTree(resolve(REPO, 'skills'), join(dir, 'skills'))
+    write(dir, '.github/doc-budgets.manifest.json', readFileSync(join(REPO, '.github/doc-budgets.manifest.json'), 'utf8'))
+    write(dir, 'skills/unslop/references/orphan-guide.md', '# Orphan\n')
+    const issues = findReferenceWiringIssues(dir, '.github/doc-budgets.manifest.json')
+    assert.ok(issues.includes('unbudgeted reference: skills/unslop/references/orphan-guide.md'))
+    assert.ok(issues.includes('unlinked reference in unslop/SKILL.md: references/orphan-guide.md'))
+  })
 })
 
 describe('docs-context (doc-stewardship)', () => {
