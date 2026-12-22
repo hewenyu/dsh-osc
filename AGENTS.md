@@ -1,6 +1,6 @@
 # AGENTS.md
 
-This repository publishes four independent Agent Skills: `sustainable-engineering` (core governance), `doc-stewardship` (small-model documentation steward), `unslop` (comment routing and prose hygiene), and `adversarial-review` (read-only breaker and blast-radius proof). Read [sustainable-engineering/SKILL.md](skills/sustainable-engineering/SKILL.md) before changing anything under `skills/`.
+This repository publishes four independent Agent Skills: `sustainable-engineering` (core governance), `doc-stewardship` (small-model documentation steward), `unslop` (plain briefings, anti-calque localization, and comment/prose hygiene), and `adversarial-review` (read-only breaker and blast-radius proof). Read [sustainable-engineering/SKILL.md](skills/sustainable-engineering/SKILL.md) before changing anything under `skills/`.
 
 ## Layout
 
@@ -8,7 +8,7 @@ This repository publishes four independent Agent Skills: `sustainable-engineerin
 skills/
   sustainable-engineering/   core governance skill (SKILL.md, 7 references, 13 templates, 4 scripts)
   doc-stewardship/           companion skill (SKILL.md, 2 references, 1 template, docs-context.mjs)
-  unslop/                    companion skill (SKILL.md, 2 references: comment routing & prose unslop)
+  unslop/                    companion skill (SKILL.md, 3 references: plain/idiomatic prose, comment routing & prose unslop)
   adversarial-review/        companion skill (SKILL.md, 2 references: interrogate & blast-radius proof)
 tests/                       script and skill isolation tests: passing cases and negative controls
 .agents/notes/               decision records for this repository
@@ -35,6 +35,8 @@ node skills/sustainable-engineering/scripts/verify-agent-notes.mjs
 - **Every script change adds passing and negative-control tests** in `tests/scripts.test.mjs`, run in a temporary directory removed on teardown.
 - **Templates must pass the scripts.** Keep note templates, budget manifest, ratchet config, and ownership manifest valid.
 - **`README.md` (Chinese) and `README.en.md` (English) stay aligned** on install paths and core claims.
+- **Idiomatic domain terms, never dictionary calques.** Keep code symbols, flags, and error codes literal; in Chinese prose, use terms native engineers actually say in context (e.g., software `fixture` → 测试数据/预设环境, not "夹具"; `artifact` → 产物, not "工件"; [rationale](.agents/notes/implemented/architecture/2026-12-21-plain-language-in-existing-skills.md)).
+- **Lead human replies with plain outcomes.** State what changed, who is affected under what condition, and the next step or decision in 1–3 plain sentences first; place `file:line`, commands, and raw evidence underneath.
 - **Prose rules** from [information-architecture.md](skills/sustainable-engineering/references/information-architecture.md) apply: default no comments, current state, exact names, no reasoning transcripts or AI filler.
 
 ## Editing these instructions

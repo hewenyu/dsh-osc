@@ -63,8 +63,8 @@ function commitAll(dir, message = 'commit') {
 
 const SCRIPT_NAMES = ['verify-doc-budgets.mjs', 'verify-agent-notes.mjs', 'ratchet-baseline.mjs', 'verify-md-links.mjs']
 const ALL_SCRIPTS = [
-  ...SCRIPT_NAMES.map(script => ({ dir: SCRIPTS, script, skill: 'sustainable-engineering', version: '1.2.0' })),
-  { dir: STEWARD_SCRIPTS, script: 'docs-context.mjs', skill: 'doc-stewardship', version: '1.1.0' },
+  ...SCRIPT_NAMES.map(script => ({ dir: SCRIPTS, script, skill: 'sustainable-engineering', version: '1.3.0' })),
+  { dir: STEWARD_SCRIPTS, script: 'docs-context.mjs', skill: 'doc-stewardship', version: '1.2.0' },
 ]
 
 describe('every script', () => {
@@ -1574,6 +1574,73 @@ describe('four-skill suite standalone isolation', () => {
       assert.equal(links.code, 0, `${skill} isolated link check failed: ${links.err}`)
     })
   }
+
+  function findReferenceWiringIssues(t, rootDir, manifestRelPath) {
+    const manifest = JSON.parse(readFileSync(join(rootDir, manifestRelPath), 'utf8'))
+    const probeDir = sandbox(t)
+    copyTree(join(rootDir, 'skills'), join(probeDir, 'skills'))
+
+    const refs = []
+    const issues = []
+    for (const skill of SKILLS) {
+      const refsDir = join(probeDir, 'skills', skill, 'references')
+      if (!existsSync(refsDir)) continue
+      for (const entry of readdirSync(refsDir, { withFileTypes: true })) {
+        if (!entry.isFile() || !entry.name.endsWith('.md')) continue
+        const relFromRepo = `skills/${skill}/references/${entry.name}`
+        if (typeof manifest[relFromRepo] !== 'number') {
+          issues.push(`unbudgeted reference: ${relFromRepo}`)
+        }
+        refs.push({ skill, name: entry.name, relFromRepo, relFromSkill: `references/${entry.name}` })
+        unlinkSync(join(refsDir, entry.name))
+      }
+    }
+
+    const linkRes = run('verify-md-links.mjs', ['--root', probeDir, '--no-anchors'], probeDir)
+    const linkedFromEntry = new Set()
+    for (const rawLine of linkRes.err.split('\n')) {
+      const line = rawLine.replaceAll('\\', '/')
+      const match = /^\s+(.+?):\d+:\s+.+?\s+->\s+missing\s+(.+)$/u.exec(line)
+      if (match) linkedFromEntry.add(`${match[1]} -> ${match[2]}`)
+    }
+
+    for (const ref of refs) {
+      if (!linkedFromEntry.has(`skills/${ref.skill}/SKILL.md -> ${ref.relFromRepo}`)) {
+        issues.push(`unlinked reference in ${ref.skill}/SKILL.md: ${ref.relFromSkill}`)
+      }
+    }
+    return issues
+  }
+
+  it('every skill reference file is budgeted in .github/doc-budgets.manifest.json and actively linked from its owning SKILL.md', (t) => {
+    assert.deepEqual(findReferenceWiringIssues(t, REPO, '.github/doc-budgets.manifest.json'), [])
+  })
+
+  it('negative control: reference wiring check rejects unbudgeted, orphaned, HTML-commented, or code-wrapped reference links', (t) => {
+    const dir = sandbox(t)
+    copyTree(resolve(REPO, 'skills'), join(dir, 'skills'))
+    const manifest = JSON.parse(readFileSync(join(REPO, '.github/doc-budgets.manifest.json'), 'utf8'))
+    manifest['skills/unslop/references/commented-guide.md'] = 1000
+    manifest['skills/unslop/references/code-guide.md'] = 1000
+    write(dir, '.github/doc-budgets.manifest.json', JSON.stringify(manifest, null, 2))
+
+    write(dir, 'skills/unslop/references/orphan-guide.md', '# Orphan\n')
+    write(dir, 'skills/unslop/references/commented-guide.md', '# Commented\n')
+    write(dir, 'skills/unslop/references/code-guide.md', '# Code\n')
+    const unslopEntry = readFileSync(join(dir, 'skills/unslop/SKILL.md'), 'utf8')
+    write(
+      dir,
+      'skills/unslop/SKILL.md',
+      `${unslopEntry}\n<!-- [commented](references/commented-guide.md) -->\n\`[code](references/code-guide.md)\`\n`,
+    )
+
+    const issues = findReferenceWiringIssues(t, dir, '.github/doc-budgets.manifest.json')
+    assert.ok(issues.includes('unbudgeted reference: skills/unslop/references/orphan-guide.md'))
+    assert.ok(issues.includes('unlinked reference in unslop/SKILL.md: references/orphan-guide.md'))
+    assert.ok(!issues.includes('unbudgeted reference: skills/unslop/references/commented-guide.md'))
+    assert.ok(issues.includes('unlinked reference in unslop/SKILL.md: references/commented-guide.md'))
+    assert.ok(issues.includes('unlinked reference in unslop/SKILL.md: references/code-guide.md'))
+  })
 })
 
 describe('docs-context (doc-stewardship)', () => {

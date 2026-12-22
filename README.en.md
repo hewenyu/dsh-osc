@@ -39,7 +39,7 @@ npx skills add hewenyu/dsh-osc -g       # Install globally
 /plugin marketplace add hewenyu/dsh-osc
 /plugin install sustainable-engineering@dsh-osc   # Core governance (recommended base)
 /plugin install doc-stewardship@dsh-osc           # Optional: small-model doc sync & path routing
-/plugin install unslop@dsh-osc                    # Optional: pre-PR comment routing & AI-prose cleanup
+/plugin install unslop@dsh-osc                    # Optional: plain briefings, anti-calque prose & comment cleanup
 /plugin install adversarial-review@dsh-osc        # Optional: read-only breaker & blast-radius proof
 ```
 
@@ -61,10 +61,10 @@ DEST=~/.agents/skills             # Codex user global; use ~/.gemini/config/skil
 
 | Skill | Use when | What it does |
 |---|---|---|
-| [`sustainable-engineering`](skills/sustainable-engineering/SKILL.md) | Bootstrapping governance, shipping features, writing postmortems | `AGENTS.md` budgets, decision notes, ratchets, default no-comments, vertical slicing |
-| [`doc-stewardship`](skills/doc-stewardship/SKILL.md) | Syncing docs after small PRs or pruning hot docs | `docs-context.mjs` minimal context routing, incremental sync, contract-based doc splitting |
-| [`unslop`](skills/unslop/SKILL.md) | Cleaning code comments and prose before opening a PR | Reshape confusing code, encode warnings into structure, route contracts to `docs/` & why to `notes/`, strip AI filler |
-| [`adversarial-review`](skills/adversarial-review/SKILL.md) | Stress-testing a PR or design before merge | Fresh-context read-only interrogation (only executed proofs survive) + beyond-`grep` blast-radius proof |
+| [`sustainable-engineering`](skills/sustainable-engineering/SKILL.md) | Bootstrapping governance, shipping features, writing postmortems | `AGENTS.md` budgets, plain-outcome & anti-calque defaults, decision notes, ratchets, default no-comments |
+| [`doc-stewardship`](skills/doc-stewardship/SKILL.md) | Syncing docs after small PRs or pruning hot docs | `docs-context.mjs` minimal context routing, incremental sync, responsibility-based doc splitting |
+| [`unslop`](skills/unslop/SKILL.md) | Explaining changes in plain words, fixing calques, or cleaning a PR | Plain human briefings, anti-calque localization, reshape confusing code, route contracts/why, strip AI filler |
+| [`adversarial-review`](skills/adversarial-review/SKILL.md) | Stress-testing a PR or design before merge | Plain-verdict read-only interrogation (only executed proofs survive) + beyond-`grep` blast-radius proof |
 
 ---
 
@@ -134,7 +134,7 @@ Every rung delivers standalone value. Stop at the rung matching your repository 
 
 | Rung | Effort | What you adopt |
 |---|---|---|
-| **Day 1** | 15 min | Root `AGENTS.md` + `CLAUDE.md` (`@AGENTS.md`); `.agents/notes/`; first note for the decision most likely to be undone |
+| **Day 1** | 15 min | Root `AGENTS.md` + `CLAUDE.md` (`@AGENTS.md`); `.agents/notes/`; first note for the decision most likely to be undone (when upgrading an existing repo, merge new standing rules from [templates/AGENTS.md](skills/sustainable-engineering/templates/AGENTS.md) into root `AGENTS.md`) |
 | **Week 1** | 1–2 hrs | Wire budgets, notes, and link checks into CI; prove each fails once; one-page `docs/architecture.md` |
 | **Growing team** | Ongoing | Promote repeated review comments to checks; ratchet legacy debt; `CODEOWNERS`, local hooks, defensive patterns, postmortems |
 | **Scale** | Ongoing | Numbered core guidelines, generated catalogs + freshness checks, append-only formats & archived notes, AST/linter ratchets |
@@ -145,7 +145,7 @@ See [adoption-ladder.md](skills/sustainable-engineering/references/adoption-ladd
 
 ## 🧪 Dogfooded & Tri-Agent Verified
 
-This repository maintains itself with its own rules ([AGENTS.md](AGENTS.md), [.agents/notes/](.agents/notes/README.md)), ships **156 automated positive, negative-control, and isolation tests** verified on Node 18 and 22+, and was stress-tested independently by **Claude Code**, **Codex**, and **Antigravity**.
+This repository maintains itself with its own rules ([AGENTS.md](AGENTS.md), [.agents/notes/](.agents/notes/README.md)), ships **158 automated positive, negative-control, and isolation tests** verified on Node 18 and 22+, and was stress-tested independently by **Claude Code**, **Codex**, and **Antigravity**.
 
 ## 🤝 Contributing
 
