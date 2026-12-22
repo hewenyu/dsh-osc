@@ -68,7 +68,7 @@ Context governs — never apply a blind regex blacklist:
 - **Put conditions before actions:** `"在未传入 --base 的情况下跳过"` → `"未传 --base 时跳过"`.
 - **Keep factual passives and modals:** retain `"被拒绝"` or `"可能"` when actor omission or uncertainty is real.
 
-### Before / after check
+### Before / after check (illustrative example)
 
-- **Polluted:** *"本次预算卫生检查无违规通过，但中文首页表面仅剩 120 令牌，为维持 5% 单调性余量需缩减旧工件描述。"*
-- **Plain + verified:** *"字数检查通过。中文首页离硬上限还差 120 词，但留 5% 余量最多只能净增 5 词，建议先精简旧段落。核查：`node skills/sustainable-engineering/scripts/verify-doc-budgets.mjs --manifest .github/doc-budgets.manifest.json --list`（`README.md`: `2180 / 2300`）。"*
+- **Polluted:** *"本次预算卫生检查无违规通过，但接口文档表面仅剩 120 令牌，为维持 5% 单调性余量需缩减旧工件描述。"*
+- **Plain + verified:** *"字数检查通过。接口文档离硬上限还差 120 词，但已超出 5% 安全余量线 5 词，建议先精简旧段落再加新内容。示例核查：`node scripts/governance/verify-doc-budgets.mjs --list`（假设输出 `docs/api.md`: `2380 / 2500`，5% 余量目标 `≤ 2375`）。"*

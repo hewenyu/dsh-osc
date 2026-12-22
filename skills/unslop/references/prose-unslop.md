@@ -20,7 +20,7 @@ Scan prose for these patterns and rewrite directly while preserving every concre
 
 ## Pick one Diátaxis mode per document
 
-Never mix modes in one file. When a document grows a second mode, split it and link:
+Never mix modes in one file. When a document grows a second mode, split it and link (if caller scope restricts edits to specific named files, propose the split in the handoff instead of creating unauthorized files):
 
 | Mode | Job | Style | Typical repository home |
 |---|---|---|---|

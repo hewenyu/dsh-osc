@@ -17,7 +17,7 @@ Make technical communication immediately understandable to humans while keeping 
 Classify the request **before** reading diffs or touching files:
 
 1. **Reply-only explanation, briefing, or pasted-text rewrite** (caller asks for a plain-language explanation, status/decision summary, or pasted-text polish without asking to edit files): **stay strictly read-only**. Load [plain-and-idiomatic.md](references/plain-and-idiomatic.md), reply directly, run no `git diff` or Pass 1 audit, touch no files, and claim no unrun checks.
-2. **Named document edit** (caller names specific Markdown/doc files to clean or localize): edit **only** those files using Pass 2 and [plain-and-idiomatic.md](references/plain-and-idiomatic.md), following root/ancestor `AGENTS.md` and `docs/AGENTS.md`, then run configured link and budget checks.
+2. **Named document edit** (caller names specific Markdown/doc files): edit **only** those files using Pass 2 and [plain-and-idiomatic.md](references/plain-and-idiomatic.md), following root/ancestor `AGENTS.md` and `docs/AGENTS.md`, then run configured link and budget checks. Never create extra files without permission.
 3. **Code or PR cleanup** (caller asks to clean a branch, diff, or source files before review): inspect named files or `git merge-base <base> HEAD` through the working tree, read root/ancestor `AGENTS.md`, run Pass 1 and Pass 2 in scope, and never delete intentional runtime safety checks.
 
 ## Pass 1: code comment hygiene and four-way routing
@@ -45,7 +45,7 @@ Apply [prose-unslop.md](references/prose-unslop.md) for technical prose and [pla
 
 - **Lead with plain cause-and-effect** for human readers (what changed, who is affected under what condition, what decision or next step follows), pairing verifiable `file:line` and command evidence underneath when needed.
 - **Use idiomatic domain phrasing over dictionary calques** (`fixture` → test sample/setup, not `"夹具"` in software; keep exact code symbols like `pytest.fixture` literal), and cut AI buzzwords, empty metaphors, throat-clearing, and emphasis inflation.
-- Keep **one Diátaxis mode per document** (Reference, How-to, Explanation, or Tutorial); split and link mixed documents.
+- Keep **one Diátaxis mode per document** (Reference, How-to, Explanation, or Tutorial); split and link mixed documents when scope allows, or propose the split in your handoff.
 
 ## Verify and report
 
