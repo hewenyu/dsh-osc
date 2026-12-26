@@ -1,6 +1,7 @@
 # Agent Note: Merge-base comparison, not review alone, guards gates against loosening
 
 Status: implemented
+Touches: skills/sustainable-engineering/scripts/verify-doc-budgets.mjs, skills/sustainable-engineering/scripts/verify-agent-notes.mjs, skills/sustainable-engineering/scripts/ratchet-baseline.mjs, skills/sustainable-engineering/templates/github-actions-governance.yml
 
 ## Problem
 

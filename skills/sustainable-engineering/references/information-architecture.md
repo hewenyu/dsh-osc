@@ -14,12 +14,13 @@ Facts and rationale are separated because they decay differently. A current-stat
 
 ## AGENTS.md hierarchy
 
-- **Root `AGENTS.md`**: standing orders only. Each rule is one to three lines and links the document that owns its detail. Typical sections: one-paragraph orientation, repository layout, commands, conventions, review rules, how to edit this file. Starter: [templates/AGENTS.md](../templates/AGENTS.md).
-- **Subtree `AGENTS.md`** (`packages/AGENTS.md`, `docs/AGENTS.md`, `.agents/notes/implemented/AGENTS.md`): rules specific to that directory; never repeat root rules. Claude Code loads nested files in that subtree; agents walking only upward from startup (Antigravity, Codex outside its startup path) need root layout pointers or glob-scoped `.agents/rules/*.md`.
-- **`CLAUDE.md` imports `@AGENTS.md`** at every level with an `AGENTS.md` (one line: `@AGENTS.md`). One source serves Claude Code, Codex, and Antigravity without symlinks; point other tools (like `GEMINI.md`) via config or imports. [`verify-governance-tree.mjs`](../scripts/verify-governance-tree.mjs) blocks missing siblings, symlinks, verbatim root-rule copies in subtree files, and bilingual doc drift (`--bilingual README.md:README.en.md`).
-- **Dense rule format.** Bold lead clause, condition/exception, then link: `**Shared state has one named owner.** No module-level singletons ([why](docs/defensive-patterns.md)).`
+- **Root `AGENTS.md`**: standing orders only, 1–3 lines each linking their home (orientation, commands, conventions, editing guide). Omit static directory-tree overviews: they bloat context without improving task success. Favor direct imperatives and negative guardrails over `if`-conditionals. Starter: [templates/AGENTS.md](../templates/AGENTS.md).
+- **Subtree `AGENTS.md`** (`packages/AGENTS.md`, `docs/AGENTS.md`): directory-specific rules only; never repeat root rules. Tools walking only upward from startup need root pointers or glob-scoped `.agents/rules/*.md`.
+- **Code precedence.** State explicitly that when prose disagrees with live tested code, follow the code and report each conflict — stale instruction files otherwise override tool output.
+- **`CLAUDE.md` imports `@AGENTS.md`** at every level (one line). One source serves Claude Code, Codex, and Antigravity without symlinks. [`verify-governance-tree.mjs`](../scripts/verify-governance-tree.mjs) blocks missing siblings, symlinks, verbatim root copies, stale path/script/flag references (`AGENTS.md` by default; `--check-refs` for extra docs), and bilingual drift (`--bilingual`).
+- **Dense rule format.** Bold lead clause, condition/exception, link: `**Shared state has one named owner.** No module-level singletons ([why](docs/defensive-patterns.md)).`
 
-DeepSeek Harness keeps a ~2,000-word root file over a 50-package monorepo across ~40 rules.
+DeepSeek Harness keeps a ~2,000-word root file over a 50-package monorepo (~40 rules).
 
 ## One home per fact
 

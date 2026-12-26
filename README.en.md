@@ -106,12 +106,12 @@ verify-diff-hygiene failed (1 blocking finding(s)):
 | Script | Enforces | Anti-bypass design |
 |---|---|---|
 | [`verify-doc-budgets.mjs`](skills/sustainable-engineering/scripts/verify-doc-budgets.mjs) | Word ceilings on standing docs & live notes (glob defaults, CJK-aware) | `--base` blocks raised ceilings and looser overrides |
-| [`verify-agent-notes.mjs`](skills/sustainable-engineering/scripts/verify-agent-notes.mjs) | Path layout, status, non-empty sections, no `INDEX.md`, `--warn-words` | `--base` freezes `archived/`/`rejected/` (`--allow-frozen-change` override) |
+| [`verify-agent-notes.mjs`](skills/sustainable-engineering/scripts/verify-agent-notes.mjs) | Path layout, status, `Touches:`/`Supersedes:`, `--for-paths`/`--for-base`, `--warn-words` | Evicts superseded notes to `archived/`; `--base` freezes history |
 | [`ratchet-baseline.mjs`](skills/sustainable-engineering/scripts/ratchet-baseline.mjs) | Freezes legacy debt; supports `match` fingerprints and native `--sarif` | `--base` blocks loosening, `--carry-existing` refactors, empty-scan guard |
 | [`verify-md-links.mjs`](skills/sustainable-engineering/scripts/verify-md-links.mjs) | Relative Markdown links & GitHub/CJK anchors | Default-skips starter templates; hardened glob parsing |
-| [`verify-governance-tree.mjs`](skills/sustainable-engineering/scripts/verify-governance-tree.mjs) | `AGENTS.md`/`CLAUDE.md` delegation, postmortems, `--append-only`, `--bilingual` | Blocks symlinks/duplicates, requires notes on new deps, `--check-change-face` |
+| [`verify-governance-tree.mjs`](skills/sustainable-engineering/scripts/verify-governance-tree.mjs) | `AGENTS.md`/`CLAUDE.md` delegation, live ref checks (`--check-refs`), postmortems, `--append-only`, `--bilingual` | Blocks symlinks, stale paths/scripts/flags, dep notes, `--check-change-face` |
 | [`sync-governance.mjs`](skills/sustainable-engineering/scripts/sync-governance.mjs) | Version/SHA-256 drift detection and upgrades for vendored scripts | `--check` reports drift; `--apply` upgrades cleanly |
-| [`docs-context.mjs`](skills/doc-stewardship/scripts/docs-context.mjs) | Path-to-doc declared context (`--context`), advisory diff (`--base`), `--check` | Fragmented manifests; never fakes semantic sync |
+| [`docs-context.mjs`](skills/doc-stewardship/scripts/docs-context.mjs) | Path routing, `#anchor` slices, `coupled` contracts, working-set word budgets | Verifies anchors, counts CJK words, enforces `maxContextWords` |
 | [`verify-diff-hygiene.mjs`](skills/unslop/scripts/verify-diff-hygiene.mjs) | Blocks new `@ts-ignore`, unexplained suppressions, banners, unlinked markers | String/regex-aware lexer + `--snapshot`/`--verify-clean` |
 | [`verify-review-proof.mjs`](skills/adversarial-review/scripts/verify-review-proof.mjs) | Verifies cited `file:line` and executes claims in isolated `TMPDIR` | Drops refuted claims; fails on worktree mutation |
 
@@ -149,7 +149,7 @@ See [adoption-ladder.md](skills/sustainable-engineering/references/adoption-ladd
 
 ## 🧪 Dogfooded & Tri-Agent Verified
 
-This repository maintains itself with its own rules ([AGENTS.md](AGENTS.md), [.agents/notes/](.agents/notes/README.md)), ships **192 parallel positive, negative-control, contract-parity, and isolation tests** verified on Node 24 in CI, and was stress-tested independently by **Claude Code**, **Codex**, and **Antigravity**.
+This repository maintains itself with its own rules ([AGENTS.md](AGENTS.md), [.agents/notes/](.agents/notes/README.md)), ships **197 parallel positive, negative-control, contract-parity, and isolation tests** verified on Node 24 in CI, and was stress-tested independently by **Claude Code**, **Codex**, and **Antigravity**.
 
 ## 🤝 Contributing
 

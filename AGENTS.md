@@ -30,11 +30,12 @@ node skills/unslop/scripts/verify-diff-hygiene.mjs --base master
 
 ## Conventions
 
+- **Code and tests override stale prose.** When docs or instructions disagree with live tested code, follow the code and passing tests and report each conflict explicitly; never rewrite working code to match stale prose.
 - **Entry word budgets per skill:** `skills/sustainable-engineering/SKILL.md` stays between 900 and 1,500 words; each companion `SKILL.md` (`doc-stewardship`, `unslop`, `adversarial-review`) stays between 500 and 800 words ([two-skill baseline](.agents/notes/implemented/architecture/2026-11-28-independent-core-and-doc-stewardship-skills.md), [four-skill expansion](.agents/notes/implemented/architecture/2026-12-02-unslop-and-adversarial-review-skills.md)). Depth goes into one `references/` file.
 - **Independent skill installation.** Never link across sibling skill directories (`../<other-skill>`) or share runtime script imports. Every skill under `skills/` must work when copied alone.
 - **One home per fact across references.** Search before adding; link instead of restating.
 - **Stack-agnostic.** Examples use more than one language; cite [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) and [pstack](https://github.com/cursor/plugins/tree/main/pstack) as provenance, never as requirements.
-- **Scripts are standalone** `.mjs` files using only `node:` built-ins, Node.js 24+, with `--help`, `--version`, and exit codes 0 ok, 1 violation, 2 usage ([rationale](.agents/notes/implemented/architecture/2026-11-23-standalone-zero-dependency-scripts.md), [code-first gates](.agents/notes/implemented/architecture/2026-12-25-code-first-verification-gates.md)). `globSource` stays byte-identical across all six glob-using scripts.
+- **Scripts are standalone** `.mjs` files using only `node:` built-ins, Node.js 24+, with `--help`, `--version`, and exit codes 0 ok, 1 violation, 2 usage ([rationale](.agents/notes/implemented/architecture/2026-11-23-standalone-zero-dependency-scripts.md), [code-first gates](.agents/notes/implemented/architecture/2026-12-25-code-first-verification-gates.md)). `globSource` stays byte-identical across all seven glob-using scripts.
 - **Every script change adds passing and negative-control tests** in its own `tests/*.test.mjs` file, run in a temporary directory removed on teardown.
 - **Templates must pass the scripts.** Keep note templates, budget manifest, ratchet config, and ownership manifest valid.
 - **`README.md` (Chinese) and `README.en.md` (English) stay aligned** on headings, relative links, install paths, and core claims (`verify-governance-tree.mjs --bilingual`).

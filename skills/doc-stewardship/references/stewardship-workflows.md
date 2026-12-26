@@ -22,7 +22,9 @@ If a run receives no scope ("check all docs in the repo"), narrow it to a single
    - **Touched docs stay review candidates.** A whitespace or typo edit does not prove the doc reflects changed flags, defaults, error codes, or behavior.
    - **Untouched docs are reminders, not automatic failures.** Internal refactors inside a mapped directory often need no doc change; confirm by reading the diff rather than making noise edits.
    - **Unmapped paths need judgment.** "Unmapped" means no manifest rule covers that path; if a new public package or CLI entry was added, flag it for ownership mapping as well.
-4. **Edit for current state and single mode:**
+4. **Edit via itemized deltas for current state and single mode:**
+   - **Never rewrite an entire reference doc with a summarizing pass** — whole-file rewrites trigger brevity bias and silently erase edge cases. Edit only the specific entry, bullet, or section whose code contract changed, and inspect linked decision notes or gates before deleting any standing rule.
+   - Check `coupled` contract files reported by `docs-context.mjs`: verify that the diff kept coupled schemas, types, or manifests aligned instead of updating only one side.
    - State how the system works now in present tense; delete "previously", "we decided", "TODO", plan language, AI filler ("serves as", "not just X, but Y", vague metaphors), and literal machine-translation calques in touched paragraphs (matching the repository's established terms and keeping code symbols literal; mark uncertain domain terms for confirmation instead of guessing).
    - Keep one Diátaxis mode per document (Reference, How-to, Explanation, or Tutorial); when source diffs introduce long contract comments across files, consolidate that contract into its owning `docs/` file instead of leaving duplicate prose in code comments.
    - Name exact files, commands, fields, and error codes; convert real file references into relative Markdown links so the repository's link checker verifies them.
@@ -41,10 +43,10 @@ Pick one bounded target per pruning PR so review remains fast and reversible:
 - **Oversized or contended docs:** split a document nearing its word ceiling when it serves distinct consumers, has separate owners, or suffers repeated concurrent edits across PRs.
 - **Hand-maintained catalogs:** replace drifted CLI tables, error lists, config catalogs, or organization/role diagrams with a generator + `--check`, or delete the duplicate and link the authoritative source file.
 - **Decision-note hygiene (only if the repository uses note lifecycles):**
-  - Propose archiving an `implemented/` note only when the decision is complete **and no longer guides active design**. A completed note explaining an active architectural constraint stays in `implemented/`.
+  - Propose archiving an `implemented/` note only when the decision is complete **and no longer guides active design** (or when superseded by a newer `implemented/` note). A completed note explaining an active architectural constraint stays in `implemented/`.
   - Propose deleting a `rejected/` note only when the rejected option is no longer plausible or tempting.
   - Flag oversized live notes that have turned into running logs or task checklists for splitting into the issue tracker while preserving unique decision rationale.
-- **Stale ownership mappings:** run `docs-context.mjs --check` to catch dead doc targets or empty owner globs.
+- **Stale ownership mappings:** run `docs-context.mjs --check` to catch dead doc targets, broken `#anchor` slices, missing `coupled` files, empty owner globs, or exceeded `maxContextWords` budgets.
 
 ### Splitting a hot document safely
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// sustainable-engineering v1.4.0
+// sustainable-engineering v1.5.0
 /**
  * sync-governance: detect version/content drift and upgrade vendored governance scripts.
  *
@@ -16,7 +16,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSy
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const VERSION = '1.4.0'
+const VERSION = '1.5.0'
 const HELP = `Usage: node sync-governance.mjs [--root <dir>] [--target <dir>] [--source <dir>]...
          [--check | --apply] [--all] [--add <script.mjs>]... [--allow-empty] [--json]
 

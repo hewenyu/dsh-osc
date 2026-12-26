@@ -1,13 +1,14 @@
 #!/usr/bin/env node
-// sustainable-engineering v1.4.0
+// sustainable-engineering v1.5.0
 /**
  * verify-governance-tree: enforce structural repository governance invariants.
  *
  * Checks AGENTS.md/CLAUDE.md delegation (non-symlink @AGENTS.md and no verbatim root rules in
- * subtree files), postmortem naming/sections/guardrail links/inbound references, append-only
- * directories (duplicate sequence prefixes and merge-base freeze), bilingual Markdown structural
- * and link-set parity, direct dependency additions requiring Agent Notes, and mixed move/edit
- * change faces. Zero dependencies; Node.js >= 24.
+ * subtree files), live path/script/flag references in AGENTS.md and --check-refs targets,
+ * postmortem naming/sections/guardrail links/inbound references, append-only directories
+ * (duplicate sequence prefixes and merge-base freeze), bilingual Markdown structural and link-set
+ * parity, direct dependency additions requiring Agent Notes, and mixed move/edit change faces.
+ * Zero dependencies; Node.js >= 24.
  *
  * Exit codes: 0 ok, 1 violations found, 2 usage, config, or environment error.
  */
@@ -16,19 +17,21 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 
-const VERSION = '1.4.0'
+const VERSION = '1.5.0'
 const DEFAULT_EXCLUDES = ['**/skills/*/templates/**']
 const HELP = `Usage: node verify-governance-tree.mjs [--root <dir>] [--exclude <glob>]... [--no-default-excludes]
          [--append-only <dir>]... [--postmortems <dir>] [--bilingual <fileA:fileB>]...
+         [--check-refs <file-or-glob>... | --no-ref-check]
          [--base <git-ref> [--allow-frozen-change] [--no-dep-note-check]
           [--check-change-face [--min-move-similarity <1-100>]]]
 
-Enforce structural governance checks across AGENTS.md/CLAUDE.md, postmortems, append-only
-directories, bilingual doc pairs, dependency-to-note coupling, and move/edit change faces.
+Enforce structural governance checks across AGENTS.md/CLAUDE.md, live doc references, postmortems,
+append-only directories, bilingual doc pairs, dependency-to-note coupling, and move/edit faces.
 
 Options:
   --root <dir>                   Repository root (default: cwd).
-  --exclude <glob>               Skip matching paths during AGENTS/CLAUDE scans (repeatable).
+  --exclude <glob>               Skip matching paths during AGENTS/CLAUDE and glob --check-refs
+                                 scans (repeatable).
   --no-default-excludes          Also scan packaged skill templates
                                  (default skips: ${DEFAULT_EXCLUDES.join(', ')}).
   --append-only <dir>            Require unique sequence prefixes and, with --base, forbid edits
@@ -36,6 +39,10 @@ Options:
   --postmortems <dir>            Check postmortems under <dir> (auto-checks docs/postmortem if present).
   --bilingual <fileA:fileB>      Verify cross-links, H2 counts, and relative link-set parity
                                  between two Markdown files (repeatable).
+  --check-refs <file-or-glob>    Scan additional Markdown files for stale path, glob, script, or
+                                 flag references (repeatable; globs skip docs/postmortem/ and
+                                 .agents/notes/).
+  --no-ref-check                 Disable the default reference-rot scan on AGENTS.md files.
   --base <git-ref>               Compare against merge-base(<git-ref>, HEAD) for append-only,
                                  dependency-to-note coupling, and optional change-face checks.
   --allow-frozen-change          With --base, report append-only edits/deletions without failing.
@@ -57,6 +64,8 @@ const PLACEHOLDER_ONLY = /^(?:[\s\-*+>:.()[\]#]|\d+\.|TODO|TBD|FIXME)*$/iu
 const REF_EXTENSIONS = /\.(?:md|json|ya?ml|mjs|cjs|js|ts|tsx|py|go|rs)$/iu
 const FENCE = /^\s{0,3}(`{3,}|~{3,})/u
 const LIST_ITEM = /^\s{0,3}(?:[-*+]|\d{1,9}[.)])(?:\s|$)/u
+const GLOB_META = /[*?{}]/u
+const SHELL_LANG = /^(?:sh|bash|zsh|shell|console)$/iu
 
 class UsageError extends Error {}
 
@@ -90,6 +99,8 @@ function parseArgs(argv) {
     appendOnly: [],
     postmortems: undefined,
     bilingual: [],
+    checkRefs: [],
+    noRefCheck: false,
     base: undefined,
     allowFrozenChange: false,
     depNoteCheck: true,
@@ -104,13 +115,14 @@ function parseArgs(argv) {
     if (arg === '-h' || arg === '--help') options.help = true
     else if (arg === '--version') options.version = true
     else if (arg === '--no-default-excludes') options.defaultExcludes = false
+    else if (arg === '--no-ref-check') options.noRefCheck = true
     else if (arg === '--allow-frozen-change') options.allowFrozenChange = true
     else if (arg === '--no-dep-note-check') options.depNoteCheck = false
     else if (arg === '--check-change-face') options.checkChangeFace = true
     else if (arg === '--min-move-similarity') {
       sawMinMove = true
       options.minMoveSimilarity = parsePositiveInt(argv[++i], '--min-move-similarity', 100)
-    } else if (['--root', '--exclude', '--append-only', '--postmortems', '--bilingual', '--base'].includes(arg)) {
+    } else if (['--root', '--exclude', '--append-only', '--postmortems', '--bilingual', '--check-refs', '--base'].includes(arg)) {
       const value = argv[++i]
       if (value === undefined || value.startsWith('-')) {
         throw new UsageError(`${arg} requires a value${value?.startsWith('-') ? `, not an option: ${value}` : ''}`)
@@ -120,6 +132,7 @@ function parseArgs(argv) {
       else if (arg === '--exclude') options.exclude.push(value)
       else if (arg === '--append-only') options.appendOnly.push(validateRelPath(value, '--append-only'))
       else if (arg === '--postmortems') options.postmortems = validateRelPath(value, '--postmortems')
+      else if (arg === '--check-refs') options.checkRefs.push(validateRelPath(value, '--check-refs'))
       else if (arg === '--bilingual') {
         const sepIdx = value.indexOf(':')
         if (sepIdx <= 0 || sepIdx === value.length - 1 || value.indexOf(':', sepIdx + 1) !== -1) {
@@ -130,6 +143,7 @@ function parseArgs(argv) {
     } else throw new UsageError(`unknown argument: ${arg}`)
   }
   if (options.help || options.version) return options
+  if (options.noRefCheck && options.checkRefs.length > 0) throw new UsageError('--no-ref-check cannot be combined with --check-refs')
   if (options.allowFrozenChange && options.base === undefined) throw new UsageError('--allow-frozen-change only applies with --base')
   if (!options.depNoteCheck && options.base === undefined) throw new UsageError('--no-dep-note-check only applies with --base')
   if (options.checkChangeFace && options.base === undefined) throw new UsageError('--check-change-face only applies with --base')
@@ -473,6 +487,403 @@ function checkAgentsTree(root, allEntries, excludeRegexes, errors) {
       errors.push(`${path}: orphan CLAUDE.md without sibling ${agentsRel}`)
     }
   }
+  return agentsFiles
+}
+
+function splitShellSegments(command) {
+  const segments = []
+  let current = ''
+  let quote = null
+  for (let i = 0; i < command.length; i++) {
+    const char = command[i]
+    if (quote) {
+      if (char === '\\' && quote === '"' && i + 1 < command.length) {
+        current += char + command[++i]
+        continue
+      }
+      if (char === quote) quote = null
+      current += char
+      continue
+    }
+    if (char === '"' || char === "'") {
+      quote = char
+      current += char
+    } else if (char === '#' && (i === 0 || /\s/u.test(command[i - 1]))) {
+      break
+    } else if (char === ';' || char === '|') {
+      if (current.trim()) segments.push(current.trim())
+      current = ''
+      if (char === '|' && command[i + 1] === '|') i++
+    } else if (char === '&' && command[i + 1] === '&') {
+      if (current.trim()) segments.push(current.trim())
+      current = ''
+      i++
+    } else {
+      current += char
+    }
+  }
+  if (current.trim()) segments.push(current.trim())
+  return segments
+}
+
+function tokenizeShell(segment) {
+  const tokens = []
+  let current = ''
+  let quote = null
+  let inToken = false
+  for (let i = 0; i < segment.length; i++) {
+    const char = segment[i]
+    if (quote) {
+      if (char === '\\' && quote === '"' && i + 1 < segment.length) {
+        current += segment[++i]
+      } else if (char === quote) {
+        quote = null
+      } else {
+        current += char
+      }
+      continue
+    }
+    if (char === '"' || char === "'") {
+      quote = char
+      inToken = true
+    } else if (char === '\\' && i + 1 < segment.length) {
+      current += segment[++i]
+      inToken = true
+    } else if (/\s/u.test(char)) {
+      if (inToken) {
+        tokens.push(current)
+        current = ''
+        inToken = false
+      }
+    } else {
+      current += char
+      inToken = true
+    }
+  }
+  if (inToken) tokens.push(current)
+  return tokens
+}
+
+function isInsideRoot(root, absPath) {
+  const rel = relative(root, absPath)
+  return !rel.startsWith('..') && !isAbsolute(rel)
+}
+
+function checkInstructionRefs(root, allEntries, agentsFiles, extraSelectors, excludeRegexes, noRefCheck, errors) {
+  if (noRefCheck) return
+  const targets = new Set(agentsFiles.filter(path => lstatSync(join(root, path), { throwIfNoEntry: false })?.isFile()))
+  for (const selector of extraSelectors) {
+    if (GLOB_META.test(selector)) {
+      const regex = new RegExp(`^${globSource(selector)}$`, 'u')
+      const matches = allEntries.filter(path => /\.md$/iu.test(path) && regex.test(path))
+      if (matches.length === 0) {
+        throw new UsageError(`--check-refs glob matched no Markdown files: ${selector}`)
+      }
+      for (const path of matches) {
+        if (path.startsWith('docs/postmortem/') || path.startsWith('.agents/notes/') || excludeRegexes.some(re => re.test(path))) {
+          continue
+        }
+        if (lstatSync(join(root, path), { throwIfNoEntry: false })?.isFile()) targets.add(path)
+      }
+    } else {
+      const abs = resolve(root, selector)
+      if (!existsSync(abs) || !statSync(abs).isFile()) {
+        throw new UsageError(`--check-refs file not found: ${selector}`)
+      }
+      targets.add(selector)
+    }
+  }
+
+  const pkgScriptsCache = new Map()
+  const scriptTextCache = new Map()
+  const findPackageScripts = (startDir) => {
+    let dir = startDir
+    while (isInsideRoot(root, dir)) {
+      if (pkgScriptsCache.has(dir)) return pkgScriptsCache.get(dir)
+      const pkgPath = join(dir, 'package.json')
+      if (existsSync(pkgPath) && statSync(pkgPath).isFile()) {
+        let scripts = null
+        try {
+          const parsed = JSON.parse(readFileSync(pkgPath, 'utf8'))
+          if (parsed && typeof parsed === 'object') {
+            scripts = new Set(parsed.scripts && typeof parsed.scripts === 'object' ? Object.keys(parsed.scripts) : [])
+          }
+        } catch {
+          scripts = null
+        }
+        pkgScriptsCache.set(dir, scripts)
+        return scripts
+      }
+      const parent = dirname(dir)
+      if (parent === dir) break
+      dir = parent
+    }
+    pkgScriptsCache.set(startDir, null)
+    return null
+  }
+  const readScriptText = (abs) => {
+    if (!scriptTextCache.has(abs)) scriptTextCache.set(abs, readFileSync(abs, 'utf8'))
+    return scriptTextCache.get(abs)
+  }
+  const fileExistsAt = (abs) => {
+    try {
+      return isInsideRoot(root, abs) && existsSync(abs) && statSync(abs).isFile()
+    } catch {
+      return false
+    }
+  }
+  const dirExistsAt = (abs) => {
+    try {
+      return isInsideRoot(root, abs) && existsSync(abs) && statSync(abs).isDirectory()
+    } catch {
+      return false
+    }
+  }
+  const resolveFile = (fromDir, candidate) => {
+    const fromRoot = resolve(root, candidate)
+    if (fileExistsAt(fromRoot)) return { abs: fromRoot, rel: relative(root, fromRoot).split(sep).join('/') }
+    const fromLocal = resolve(fromDir, candidate)
+    if (fileExistsAt(fromLocal)) return { abs: fromLocal, rel: relative(root, fromLocal).split(sep).join('/') }
+    return null
+  }
+  const resolveDir = (fromDir, candidate) => {
+    if (dirExistsAt(resolve(root, candidate))) return true
+    if (dirExistsAt(resolve(fromDir, candidate))) return true
+    return false
+  }
+  const globMatchesAny = (fromDir, candidate) => {
+    let rootRe
+    try {
+      rootRe = new RegExp(`^${globSource(candidate)}$`, 'u')
+    } catch {
+      return null
+    }
+    if (allEntries.some(entry => rootRe.test(entry))) return true
+    const fromDirRel = relative(root, fromDir).split(sep).join('/')
+    if (fromDirRel && !fromDirRel.startsWith('..')) {
+      try {
+        const localRe = new RegExp(`^${globSource(`${fromDirRel}/${candidate}`)}$`, 'u')
+        if (allEntries.some(entry => localRe.test(entry))) return true
+      } catch {
+        return null
+      }
+    }
+    return false
+  }
+
+  const runtimeValueFlags = {
+    node: new Set(['-r', '--require', '--import', '--loader', '--input-type', '--conditions', '-C']),
+    python: new Set(['-W', '-X']),
+    python3: new Set(['-W', '-X']),
+    bash: new Set(['-o']),
+    sh: new Set(['-o']),
+  }
+  const runtimeStopFlags = {
+    node: new Set(['-e', '--eval', '-p', '--print']),
+    python: new Set(['-c', '-m']),
+    python3: new Set(['-c', '-m']),
+    bash: new Set(['-c']),
+    sh: new Set(['-c']),
+  }
+  const isConcretePath = tok => Boolean(tok)
+    && !tok.startsWith('/')
+    && !tok.startsWith('~')
+    && !/[$<>{}*?'"`=]/u.test(tok)
+
+  const checkCommandSegment = (mdFile, fromDir, lineNo, segment) => {
+    let cleaned = segment.replace(/^\$\s+/u, '').trim()
+    while (/^[A-Za-z_][A-Za-z0-9_]*=\S+\s+/u.test(cleaned)) {
+      cleaned = cleaned.replace(/^[A-Za-z_][A-Za-z0-9_]*=\S+\s+/u, '')
+    }
+    const tokens = tokenizeShell(cleaned)
+    if (tokens.length === 0) return
+    const cmd = tokens[0]
+    if ((cmd === 'npm' || cmd === 'pnpm' || cmd === 'yarn') && tokens[1] === 'run' && tokens[2]) {
+      const scriptName = tokens[2]
+      if (/^[A-Za-z0-9_:.-]+$/u.test(scriptName)) {
+        const scripts = findPackageScripts(fromDir)
+        if (scripts !== null && !scripts.has(scriptName)) {
+          errors.push(`${mdFile}:${lineNo}: command references missing package.json script "${scriptName}"`)
+        }
+      }
+      return
+    }
+    if (!Object.hasOwn(runtimeValueFlags, cmd)) return
+    const valueFlags = runtimeValueFlags[cmd]
+    const stopFlags = runtimeStopFlags[cmd]
+    let idx = 1
+    let isNodeTest = false
+    while (idx < tokens.length) {
+      const tok = tokens[idx]
+      if (tok === '--') {
+        idx++
+        break
+      }
+      if (!tok.startsWith('-')) break
+      if (stopFlags.has(tok)) return
+      if (cmd === 'node' && tok === '--test') isNodeTest = true
+      if (valueFlags.has(tok)) idx += 2
+      else idx++
+    }
+    const scriptTok = tokens[idx]
+    if (!isConcretePath(scriptTok) || !/\.(?:mjs|cjs|js|ts|py|sh)$/iu.test(scriptTok)) return
+    const resolved = resolveFile(fromDir, scriptTok)
+    if (!resolved) {
+      errors.push(`${mdFile}:${lineNo}: command references missing script "${scriptTok}"`)
+      return
+    }
+    if (cmd === 'node' && /\.mjs$/iu.test(scriptTok) && !isNodeTest) {
+      const source = readScriptText(resolved.abs)
+      for (const arg of tokens.slice(idx + 1)) {
+        if (arg === '--') break
+        const flagMatch = /^(--[a-z0-9][a-z0-9-]*)(?:=.*)?$/u.exec(arg)
+        if (!flagMatch) continue
+        if (!source.includes(flagMatch[1])) {
+          errors.push(`${mdFile}:${lineNo}: command passes unknown flag "${flagMatch[1]}" to ${resolved.rel}`)
+        }
+      }
+    }
+  }
+
+  const checkInlineSpan = (mdFile, fromDir, lineNo, rawSpan) => {
+    const span = rawSpan.trim()
+    if (!span) return
+    if (/^(?:node|npm\s+run|pnpm\s+run|yarn\s+run)\s+/u.test(span)) {
+      checkCommandSegment(mdFile, fromDir, lineNo, span)
+      return
+    }
+    if (/\s/u.test(span)) return
+    if (/[<>{}$\\|='"]/u.test(span) || span.includes('...') || /yyyy-mm-dd/iu.test(span)) return
+    if (/^[@/\-#~]/u.test(span) || /^[a-z][a-z0-9+.-]*:/iu.test(span)) return
+    const candidate = span.replace(/#[^\s]+$/u, '').replace(/:\d+(?::\d+)?$/u, '')
+    if (!candidate || !candidate.includes('/')) return
+    const firstSeg = candidate.split('/')[0]
+    if (firstSeg.length > 1 && firstSeg.includes('.') && !firstSeg.startsWith('.')) return
+    const segments = candidate.split('/').filter(seg => seg.length > 0 && seg !== '.')
+    if (segments.length < 2) return
+    if (candidate.startsWith('../') && !isInsideRoot(root, resolve(fromDir, candidate))) return
+    if (candidate.endsWith('/')) {
+      if (/[*?]/u.test(candidate)) return
+      if (!resolveDir(fromDir, candidate)) {
+        errors.push(`${mdFile}:${lineNo}: inline reference "${rawSpan}" points to missing directory "${candidate}"`)
+      }
+      return
+    }
+    const lastSeg = segments[segments.length - 1]
+    if (!/\.[A-Za-z0-9]{1,10}$/u.test(lastSeg)) return
+    if (/[*?]/u.test(candidate)) {
+      const matched = globMatchesAny(fromDir, candidate)
+      if (matched === false) {
+        errors.push(`${mdFile}:${lineNo}: inline path glob "${rawSpan}" matches zero files`)
+      }
+      return
+    }
+    if (!resolveFile(fromDir, candidate)) {
+      errors.push(`${mdFile}:${lineNo}: inline reference "${rawSpan}" points to missing path "${candidate}"`)
+    }
+  }
+
+  for (const mdFile of [...targets].sort()) {
+    const abs = join(root, mdFile)
+    const fromDir = dirname(abs)
+    const lines = readFileSync(abs, 'utf8').split(/\r?\n/u)
+    let frontMatterEnd = 0
+    if (lines[0] === '---') {
+      const close = lines.findIndex((line, index) => index > 0 && (line === '---' || line === '...'))
+      if (close !== -1) frontMatterEnd = close + 1
+    }
+    let fence = null
+    let isShellFence = false
+    let inComment = false
+    let pendingCmd = ''
+    let pendingLineNo = 0
+    let inIndented = false
+    let inList = false
+    let previousBlank = true
+
+    const flushCommand = () => {
+      if (!pendingCmd.trim()) return
+      for (const seg of splitShellSegments(pendingCmd)) {
+        checkCommandSegment(mdFile, fromDir, pendingLineNo, seg)
+      }
+      pendingCmd = ''
+      pendingLineNo = 0
+    }
+
+    for (let idx = frontMatterEnd; idx < lines.length; idx++) {
+      const line = lines[idx]
+      const lineNo = idx + 1
+      if (fence) {
+        const closeMatch = FENCE.exec(line)
+        if (closeMatch && closeMatch[1][0] === fence[0] && closeMatch[1].length >= fence.length && line.trim() === closeMatch[1]) {
+          if (isShellFence) flushCommand()
+          fence = null
+          isShellFence = false
+        } else if (isShellFence) {
+          if (!pendingCmd) pendingLineNo = lineNo
+          if (/\\\s*$/u.test(line)) {
+            pendingCmd += `${line.replace(/\\\s*$/u, ' ')}`
+          } else {
+            pendingCmd += line
+            flushCommand()
+          }
+        }
+        continue
+      }
+      if (!inComment) {
+        const blank = line.trim() === ''
+        const indented = !blank && /^(?: {4}|\t)/u.test(line)
+        if (inIndented) {
+          if (indented || blank) {
+            previousBlank = blank
+            continue
+          }
+          inIndented = false
+        } else if (indented && previousBlank && !inList) {
+          inIndented = true
+          previousBlank = false
+          continue
+        }
+        const openMatch = FENCE.exec(line)
+        if (openMatch) {
+          fence = openMatch[1]
+          const info = line.slice(openMatch[0].length).trim().split(/\s+/u)[0] ?? ''
+          isShellFence = SHELL_LANG.test(info)
+          previousBlank = false
+          continue
+        }
+      }
+      let visible = ''
+      let rest = line
+      while (rest.length > 0) {
+        if (inComment) {
+          const end = rest.indexOf('-->')
+          if (end === -1) break
+          rest = rest.slice(end + 3)
+          inComment = false
+        } else {
+          const start = rest.indexOf('<!--')
+          if (start === -1) {
+            visible += rest
+            break
+          }
+          visible += rest.slice(0, start)
+          rest = rest.slice(start + 4)
+          inComment = true
+        }
+      }
+      for (const match of visible.matchAll(/(`+)([^`\n]+?)\1/gu)) {
+        checkInlineSpan(mdFile, fromDir, lineNo, match[2])
+      }
+      if (visible.trim() === '') previousBlank = true
+      else {
+        if (LIST_ITEM.test(visible)) inList = true
+        else if (!/^\s/u.test(visible)) inList = false
+        previousBlank = false
+      }
+    }
+    if (isShellFence) flushCommand()
+  }
 }
 
 function checkPostmortems(root, pmRel, allEntries, errors) {
@@ -811,7 +1222,8 @@ function main() {
   const errors = []
   const waived = []
 
-  checkAgentsTree(root, allEntries, excludes, errors)
+  const agentsFiles = checkAgentsTree(root, allEntries, excludes, errors)
+  checkInstructionRefs(root, allEntries, agentsFiles, options.checkRefs, excludes, options.noRefCheck, errors)
 
   const defaultPm = 'docs/postmortem'
   if (options.postmortems !== undefined) {

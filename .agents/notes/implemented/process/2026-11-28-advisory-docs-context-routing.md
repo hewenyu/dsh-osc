@@ -1,6 +1,7 @@
 # Agent Note: Provide one fragmented ownership model in docs-context.mjs with advisory diff output
 
 Status: implemented
+Touches: skills/doc-stewardship/**, .github/docs-ownership.manifest.json, tests/docs-context.test.mjs
 
 ## Problem
 

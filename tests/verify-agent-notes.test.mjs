@@ -54,7 +54,7 @@ describe('verify-agent-notes', () => {
     const dir = sandbox(t)
     for (const lifecycle of ['proposed', 'implemented', 'rejected']) {
       const text = readFileSync(join(TEMPLATES, `agent-note-${lifecycle}.md`), 'utf8')
-      write(dir, `${NOTES}/${lifecycle}/process/2026-03-01-template-check.md`, text)
+      write(dir, `${NOTES}/${lifecycle}/process/2026-03-01-template-${lifecycle}.md`, text)
     }
     const result = run('verify-agent-notes.mjs', [], dir)
     assert.equal(result.code, 0, result.err)
@@ -243,5 +243,91 @@ describe('verify-agent-notes', () => {
   it('exits 2 when the notes directory is missing', (t) => {
     const dir = sandbox(t)
     assert.equal(run('verify-agent-notes.mjs', [], dir).code, 2)
+  })
+
+  describe('Touches, Supersedes, and query projection', () => {
+    const withMeta = (text, metaLines) => text.replace(/^(Status:[^\n]+(?:\nArchived:[^\n]+)?)\n/mu, `$1\n${metaLines.join('\n')}\n`)
+
+    it('projects matching active notes via --for-paths and --for-base (text and JSON), annotating pendingSupersessionBy and omitting archived notes', (t) => {
+      const dir = sandbox(t)
+      write(dir, `${NOTES}/README.md`, '# Agent Notes\n')
+      write(dir, `${NOTES}/archived/architecture/2026-01-01-legacy-cache.md`, withMeta(archivedNote('Legacy cache'), ['Touches: src/cache/**']))
+      write(dir, `${NOTES}/implemented/architecture/2026-01-05-one-config-loader.md`, withMeta(implemented('Use one config loader'), [
+        'Touches: src/config/**, src/cache/*.ts',
+        'Supersedes: 2026-01-01-legacy-cache.md',
+      ]))
+      write(dir, `${NOTES}/proposed/feature/2026-02-01-split-worker-pool.md`, withMeta(proposed, [
+        'Touches: src/config/loader.ts',
+        'Supersedes: 2026-01-05-one-config-loader.md',
+      ]))
+      write(dir, `${NOTES}/rejected/process/2026-02-02-monorepo-split.md`, withMeta(rejectedNote, ['Touches: src/config/**']))
+      write(dir, `${NOTES}/implemented/process/2026-01-09-untagged.md`, implemented('Untagged decision'))
+
+      const queried = run('verify-agent-notes.mjs', ['--for-paths', 'src/config/loader.ts', '--json'], dir)
+      assert.equal(queried.code, 0, queried.err)
+      const data = JSON.parse(queried.out)
+      assert.equal(data.mode, 'for-paths')
+      assert.equal(data.untaggedActiveNotes, 1)
+      assert.deepEqual(data.matchedNotes.map(n => n.lifecycle), ['proposed', 'implemented', 'rejected'])
+      const impl = data.matchedNotes.find(n => n.lifecycle === 'implemented')
+      assert.equal(impl.pendingSupersessionBy, `${NOTES}/proposed/feature/2026-02-01-split-worker-pool.md`)
+      assert.ok(data.totalWords > 0)
+
+      const textRes = run('verify-agent-notes.mjs', ['--for-paths', 'src/config/loader.ts'], dir)
+      assert.equal(textRes.code, 0, textRes.err)
+      assert.match(textRes.out, /pendingSupersessionBy/u)
+      assert.match(textRes.out, /1 active note\(s\) lack Touches:/u)
+
+      git(dir, 'init', '-q')
+      write(dir, 'src/config/loader.ts', 'export const v = 1\n')
+      commitAll(dir, 'seed')
+      write(dir, 'src/config/loader.ts', 'export const v = 2\n')
+      const forBase = run('verify-agent-notes.mjs', ['--for-base', 'HEAD', '--json'], dir)
+      assert.equal(forBase.code, 0, forBase.err)
+      assert.equal(JSON.parse(forBase.out).matchedNotes.length, 3)
+    })
+
+    it('negative control: rejects unarchived superseded targets, missing targets, cycles, malformed metadata, duplicate headers, and invalid CLI combinations', (t) => {
+      const dir = sandbox(t)
+      write(dir, `${NOTES}/README.md`, '# Agent Notes\n')
+      write(dir, `${NOTES}/implemented/architecture/2026-01-05-old.md`, implemented('Old decision'))
+      write(dir, `${NOTES}/implemented/architecture/2026-01-06-new.md`, withMeta(implemented('New decision'), ['Supersedes: 2026-01-05-old.md']))
+      const unarchived = run('verify-agent-notes.mjs', [], dir)
+      assert.equal(unarchived.code, 1)
+      assert.match(unarchived.err, /still in implemented\/.*move 2026-01-05-old\.md to archived\//u)
+
+      write(dir, `${NOTES}/implemented/architecture/2026-01-06-new.md`, withMeta(implemented('New decision'), ['Supersedes: 2026-01-09-missing.md']))
+      const missing = run('verify-agent-notes.mjs', [], dir)
+      assert.equal(missing.code, 1)
+      assert.match(missing.err, /Supersedes target "2026-01-09-missing\.md" not found/u)
+
+      write(dir, `${NOTES}/implemented/architecture/2026-01-05-old.md`, withMeta(implemented('Old decision'), ['Supersedes: 2026-01-06-new.md']))
+      write(dir, `${NOTES}/implemented/architecture/2026-01-06-new.md`, withMeta(implemented('New decision'), ['Supersedes: 2026-01-05-old.md']))
+      const cycle = run('verify-agent-notes.mjs', [], dir)
+      assert.equal(cycle.code, 1)
+      assert.match(cycle.err, /Supersedes cycle detected/u)
+
+      unlinkSync(join(dir, `${NOTES}/implemented/architecture/2026-01-06-new.md`))
+      write(dir, `${NOTES}/implemented/architecture/2026-01-05-old.md`, withMeta(implemented('Bad glob'), ['Touches: src/{unclosed']))
+      assert.equal(run('verify-agent-notes.mjs', [], dir).code, 1)
+
+      write(dir, `${NOTES}/implemented/architecture/2026-01-05-old.md`, withMeta(implemented('Escape'), ['Touches: ../escape.ts']))
+      assert.equal(run('verify-agent-notes.mjs', [], dir).code, 1)
+
+      write(dir, `${NOTES}/implemented/architecture/2026-01-05-old.md`, withMeta(implemented('Dup'), ['Touches: src/**', 'Touches: lib/**']))
+      assert.match(run('verify-agent-notes.mjs', [], dir).err, /duplicate "Touches:" header/u)
+
+      write(dir, `${NOTES}/implemented/architecture/2026-01-05-old.md`, withMeta(implemented('Unknown'), ['Owner: alice']))
+      assert.match(run('verify-agent-notes.mjs', [], dir).err, /unrecognized header metadata "Owner:"/u)
+
+      write(dir, `${NOTES}/implemented/architecture/2026-01-05-old.md`, withMeta(implemented('Self'), ['Supersedes: 2026-01-05-old.md']))
+      assert.match(run('verify-agent-notes.mjs', [], dir).err, /cannot supersede itself/u)
+
+      write(dir, `${NOTES}/implemented/architecture/2026-01-05-old.md`, implemented('Valid'))
+      assert.equal(run('verify-agent-notes.mjs', ['--for-paths', 'a.ts', '--for-base', 'HEAD'], dir).code, 2)
+      assert.equal(run('verify-agent-notes.mjs', ['--for-paths'], dir).code, 2)
+      assert.equal(run('verify-agent-notes.mjs', ['--for-paths', 'a.ts', '--base', 'HEAD'], dir).code, 2)
+      assert.equal(run('verify-agent-notes.mjs', ['--json'], dir).code, 2)
+    })
   })
 })

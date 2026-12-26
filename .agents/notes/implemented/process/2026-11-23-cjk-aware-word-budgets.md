@@ -1,6 +1,7 @@
 # Agent Note: Count CJK characters as words in documentation budgets
 
 Status: implemented
+Touches: skills/sustainable-engineering/scripts/verify-doc-budgets.mjs, skills/sustainable-engineering/scripts/verify-agent-notes.mjs, skills/doc-stewardship/scripts/docs-context.mjs
 
 ## Problem
 

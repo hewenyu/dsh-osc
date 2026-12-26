@@ -306,4 +306,141 @@ describe('docs-context (doc-stewardship)', () => {
     const links = run('verify-md-links.mjs', ['--root', join(dir, 'skills/doc-stewardship')], dir)
     assert.equal(links.code, 0, links.err)
   })
+
+  describe('#anchor slicing, coupled contracts, and working-set budgets', () => {
+    it('slices Markdown sections (ASCII and CJK), deduplicates overlapping word intervals, surfaces coupled contracts, and enforces maxContextWords', (t) => {
+      const dir = sandbox(t)
+      write(dir, 'AGENTS.md', '# Root\n\nRule.\n')
+      write(dir, 'src/cli.ts', 'export const flag = true\n')
+      write(dir, 'src/schema.ts', 'export interface Config { flag: boolean }\n')
+      write(dir, 'docs/manual.md', [
+        '# Manual',
+        '',
+        ...Array.from({ length: 40 }, () => 'filler'),
+        '',
+        '## Flags',
+        '',
+        'alpha beta gamma delta',
+        '',
+        '### 中文子节',
+        '',
+        '这里有几个词',
+        '',
+        '## Unrelated',
+        '',
+        ...Array.from({ length: 80 }, () => 'noise'),
+        '',
+      ].join('\n'))
+      write(dir, DEFAULT_MANIFEST, JSON.stringify({
+        version: 1,
+        maxContextWords: 120,
+        owners: [
+          {
+            id: 'cli',
+            paths: ['src/cli.ts'],
+            docs: ['docs/manual.md#flags', 'docs/manual.md#中文子节'],
+            coupled: ['src/schema.ts'],
+          },
+        ],
+      }))
+
+      const check = runSteward('docs-context.mjs', ['--check', '--json'], dir)
+      assert.equal(check.code, 0, check.err)
+      const checkData = JSON.parse(check.out)
+      assert.ok(checkData.owners[0].contextWords < 40, `expected sliced words < 40, got ${checkData.owners[0].contextWords}`)
+
+      const ctx = runSteward('docs-context.mjs', ['--context', 'src/cli.ts', '--json'], dir)
+      assert.equal(ctx.code, 0, ctx.err)
+      const ctxData = JSON.parse(ctx.out)
+      assert.equal(ctxData.overBudget, false)
+      assert.ok(ctxData.readList.some(item => item.category === 'coupled' && item.path === 'src/schema.ts'))
+      assert.equal(ctxData.totalWords, checkData.owners[0].contextWords, 'overlapping #flags and #中文子节 must not double-count words')
+
+      write(dir, DEFAULT_MANIFEST, JSON.stringify({
+        version: 1,
+        maxContextWords: 10,
+        owners: [
+          {
+            id: 'cli',
+            maxContextWords: 60,
+            paths: ['src/cli.ts'],
+            docs: ['docs/manual.md#flags', 'docs/manual.md#中文子节'],
+            coupled: ['src/schema.ts'],
+          },
+        ],
+      }))
+      const ownerOverrideCheck = runSteward('docs-context.mjs', ['--check', '--json'], dir)
+      assert.equal(ownerOverrideCheck.code, 0, ownerOverrideCheck.err)
+      assert.equal(JSON.parse(ownerOverrideCheck.out).owners[0].maxContextWords, 60)
+      const ownerOverrideCtx = runSteward('docs-context.mjs', ['--context', 'src/cli.ts', '--json'], dir)
+      assert.equal(ownerOverrideCtx.code, 0, ownerOverrideCtx.err)
+      assert.equal(JSON.parse(ownerOverrideCtx.out).maxContextWords, 60)
+      assert.equal(runSteward('docs-context.mjs', ['--check', '--max-context-words', '5'], dir).code, 1)
+      assert.equal(runSteward('docs-context.mjs', ['--context', 'src/cli.ts', '--max-context-words', '5'], dir).code, 1)
+
+      git(dir, 'init', '-q')
+      commitAll(dir, 'seed')
+      write(dir, 'src/cli.ts', 'export const flag = false\n')
+      const diffOk = runSteward('docs-context.mjs', ['--base', 'HEAD', '--json'], dir)
+      assert.equal(diffOk.code, 0, diffOk.err)
+      assert.deepEqual(JSON.parse(diffOk.out).affectedOwners[0].coupledFiles, [
+        { path: 'src/schema.ts', touched: false, status: 'current' },
+      ])
+
+      const diffOverCli = runSteward('docs-context.mjs', ['--base', 'HEAD', '--max-context-words', '5'], dir)
+      assert.equal(diffOverCli.code, 1)
+      assert.match(diffOverCli.err, /exceeds --max-context-words 5/u)
+    })
+
+    it('negative control: rejects missing anchors, invalid anchor/coupled syntax, missing coupled files, and over-budget contexts', (t) => {
+      const dir = sandbox(t)
+      write(dir, 'AGENTS.md', '# Root\n')
+      write(dir, 'src/a.ts', 'export const a = 1\n')
+      write(dir, 'docs/manual.md', '# Manual\n\n## Present\n\n' + 'word '.repeat(50) + '\n')
+
+      write(dir, DEFAULT_MANIFEST, JSON.stringify({
+        version: 1,
+        owners: [{ id: 'a', paths: ['src/**'], docs: ['docs/manual.md#missing-section'] }],
+      }))
+      const badAnchor = runSteward('docs-context.mjs', ['--check'], dir)
+      assert.equal(badAnchor.code, 1)
+      assert.match(badAnchor.err, /missing anchor "#missing-section"/u)
+
+      write(dir, DEFAULT_MANIFEST, JSON.stringify({
+        version: 1,
+        owners: [{ id: 'a', paths: ['src/**'], docs: ['src/a.ts#section'] }],
+      }))
+      assert.equal(runSteward('docs-context.mjs', ['--check'], dir).code, 2)
+
+      write(dir, DEFAULT_MANIFEST, JSON.stringify({
+        version: 1,
+        owners: [{ id: 'a', paths: ['src/**'], docs: ['docs/manual.md'], coupled: ['docs/manual.md#present'] }],
+      }))
+      assert.equal(runSteward('docs-context.mjs', ['--check'], dir).code, 2)
+
+      write(dir, DEFAULT_MANIFEST, JSON.stringify({
+        version: 1,
+        owners: [{ id: 'a', paths: ['src/**'], docs: ['docs/manual.md'], coupled: ['src/missing.ts'] }],
+      }))
+      const badCoupled = runSteward('docs-context.mjs', ['--check'], dir)
+      assert.equal(badCoupled.code, 1)
+      assert.match(badCoupled.err, /missing coupled target "src\/missing\.ts"/u)
+
+      write(dir, DEFAULT_MANIFEST, JSON.stringify({
+        version: 1,
+        maxContextWords: 10,
+        owners: [{ id: 'a', paths: ['src/**'], docs: ['docs/manual.md'] }],
+      }))
+      assert.equal(runSteward('docs-context.mjs', ['--check'], dir).code, 1)
+      assert.equal(runSteward('docs-context.mjs', ['--context', 'src/a.ts'], dir).code, 1)
+      assert.equal(runSteward('docs-context.mjs', ['--context', 'src/a.ts', '--max-context-words', '0'], dir).code, 2)
+
+      git(dir, 'init', '-q')
+      commitAll(dir, 'seed')
+      write(dir, 'src/a.ts', 'export const a = 2\n')
+      const baseAdvisory = runSteward('docs-context.mjs', ['--base', 'HEAD', '--json'], dir)
+      assert.equal(baseAdvisory.code, 0, baseAdvisory.err)
+      assert.ok(JSON.parse(baseAdvisory.out).warnings.some(w => /exceeds budget 10/u.test(w)))
+    })
+  })
 })
