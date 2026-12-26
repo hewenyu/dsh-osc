@@ -9,7 +9,7 @@ Distilled from [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harnes
 
 [![Verify](https://github.com/hewenyu/dsh-osc/actions/workflows/verify.yml/badge.svg)](https://github.com/hewenyu/dsh-osc/actions/workflows/verify.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Node.js >= 18](https://img.shields.io/badge/Node.js-%3E%3D18-339933)](skills/sustainable-engineering/scripts/)
+[![Node.js >= 24](https://img.shields.io/badge/Node.js-%3E%3D24-339933)](skills/sustainable-engineering/scripts/)
 [![Zero Dependencies](https://img.shields.io/badge/Dependencies-0-2ea44f)](skills/sustainable-engineering/scripts/)
 [![Skill](https://img.shields.io/badge/Skill-sustainable--engineering-8A2BE2)](skills/sustainable-engineering/SKILL.md)
 
@@ -86,7 +86,7 @@ AI makes writing code fast, but without persistent decision memory and mechanica
 
 ## 🛠 Not Just Prompts: Zero-Dependency Checks
 
-Ships with **9 standalone Node.js 18+ scripts** (6 in `sustainable-engineering` + 1 each in `doc-stewardship`, `unslop`, and `adversarial-review`, zero external dependencies) you can run directly or copy into `scripts/governance/`:
+Ships with **9 standalone Node.js 24+ scripts** (6 in `sustainable-engineering` + 1 each in `doc-stewardship`, `unslop`, and `adversarial-review`, zero external dependencies) you can run directly or copy into `scripts/governance/`:
 
 ```text
 $ node scripts/governance/verify-doc-budgets.mjs --list
@@ -149,7 +149,7 @@ See [adoption-ladder.md](skills/sustainable-engineering/references/adoption-ladd
 
 ## 🧪 Dogfooded & Tri-Agent Verified
 
-This repository maintains itself with its own rules ([AGENTS.md](AGENTS.md), [.agents/notes/](.agents/notes/README.md)), ships **192 parallel positive, negative-control, contract-parity, and isolation tests** verified on Node 18 and 22+, and was stress-tested independently by **Claude Code**, **Codex**, and **Antigravity**.
+This repository maintains itself with its own rules ([AGENTS.md](AGENTS.md), [.agents/notes/](.agents/notes/README.md)), ships **192 parallel positive, negative-control, contract-parity, and isolation tests** verified on Node 24 in CI, and was stress-tested independently by **Claude Code**, **Codex**, and **Antigravity**.
 
 ## 🤝 Contributing
 

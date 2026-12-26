@@ -6,7 +6,7 @@
  * code as advisory triage items and providing read-only worktree snapshots.
  *
  * Uses string- and regex-aware comment lexing for slash-comment and hash-comment languages so
- * patterns inside string or regex literals are not flagged. Zero dependencies; Node.js >= 18.
+ * patterns inside string or regex literals are not flagged. Zero dependencies; Node.js >= 24.
  *
  * Exit codes: 0 clean, 1 hygiene or snapshot violations, 2 usage, config, or environment error.
  */

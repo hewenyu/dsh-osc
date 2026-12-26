@@ -17,7 +17,7 @@ describe('verify-diff-hygiene (unslop)', () => {
     write(dir, 'src/clean.ts', [
       "const s = '@ts-ignore TODO // eslint-disable'",
       'const r = /@ts-ignore|TODO\\b/u',
-      '// @ts-expect-error: upstream Node 18 type omits signal option',
+      '// @ts-expect-error: upstream Node 24 type omits signal option',
       '// eslint-disable-next-line no-console -- CLI entry writes report to stdout',
       '/** Rejects placeholder lines holding only TODO/TBD. */',
       '// TODO(#42): switch to streaming output once batch API ships',

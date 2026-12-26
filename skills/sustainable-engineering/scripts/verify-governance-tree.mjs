@@ -7,7 +7,7 @@
  * subtree files), postmortem naming/sections/guardrail links/inbound references, append-only
  * directories (duplicate sequence prefixes and merge-base freeze), bilingual Markdown structural
  * and link-set parity, direct dependency additions requiring Agent Notes, and mixed move/edit
- * change faces. Zero dependencies; Node.js >= 18.
+ * change faces. Zero dependencies; Node.js >= 24.
  *
  * Exit codes: 0 ok, 1 violations found, 2 usage, config, or environment error.
  */

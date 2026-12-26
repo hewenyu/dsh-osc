@@ -18,7 +18,7 @@ After expanding to four skills, only `sustainable-engineering` (4 scripts) and `
 3. **Equip both remaining companion skills (`unslop` v1.2.0 and `adversarial-review` v1.2.0):**
    - `skills/unslop/scripts/verify-diff-hygiene.mjs`: string/regex-aware comment lexer blocking `@ts-ignore`, unexplained suppressions, banners, and unlinked task markers on added diff lines or named files, emitting advisory triage items (`--strict-warnings` escalates), plus external `--snapshot`/`--verify-clean`.
    - `skills/adversarial-review/scripts/verify-review-proof.mjs`: enforces external snapshots, validates `file:line` citations, executes `safetyFact` (`proofStep >= 4`) and `reproduced`/`verified` commands in isolated `TMPDIR`, and isolates refuted claims (`--drop-refuted`).
-4. **Slim prompts and dogfood in CI:** delegate deterministic checks in `SKILL.md`/`references/` to the scripts, drop `--base` on `push` runs in CI templates so approved `governance-override` merges keep `main` green, budget `README.en.md` and live notes, commit `.github/docs-ownership.manifest.json`, and run all gates in `.github/workflows/verify.yml`.
+4. **Slim prompts and dogfood in CI:** delegate deterministic checks in `SKILL.md`/`references/` to the scripts, drop `--base` on `push` runs in CI templates so approved `governance-override` merges keep `main` green, budget `README.en.md` and live notes, commit `.github/docs-ownership.manifest.json`, standardize the declared runtime baseline and CI workflows on Node.js 24, and run all gates in `.github/workflows/verify.yml`.
 
 ## Alternatives considered
 
@@ -29,6 +29,6 @@ After expanding to four skills, only `sustainable-engineering` (4 scripts) and `
 
 ## Consequences
 
-- Every skill now ships at least one standalone zero-dependency Node.js 18+ script (9 total), reducing entry-file saturation and enforcing deterministic invariants even when no skill prompt is loaded.
+- Every skill now ships at least one standalone zero-dependency Node.js 24+ script (9 total), reducing entry-file saturation and enforcing deterministic invariants even when no skill prompt is loaded.
 - Semantic judgments (naming/reshaping quality, genuine alternatives in notes, domain-appropriate phrasing, and attack discovery) remain with humans and models.
 - Parallel test files cut local verification latency while verifying `globSource` parity and isolated execution across all four skills.

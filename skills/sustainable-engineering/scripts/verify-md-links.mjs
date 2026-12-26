@@ -9,7 +9,7 @@
  * against ATX and Setext headings with GitHub's slug rules (duplicates get -1, -2, ... against
  * every id already used, as github-slugger does) plus explicit `<a id|name>` targets. This is a
  * deliberately bounded Markdown subset, not a full CommonMark parser. Zero dependencies;
- * Node.js >= 18.
+ * Node.js >= 24.
  *
  * Exit codes: 0 all links resolve, 1 broken links, 2 usage or environment error, or no files.
  */

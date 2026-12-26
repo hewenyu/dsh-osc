@@ -9,7 +9,7 @@
  * ceiling wins. Counting matches `wc -w` for text without CJK characters; each Han, Hiragana, or
  * Katakana character counts as one word. With `--base <ref>`, relative to the merge-base of the
  * ref and HEAD, any raised ceiling, removed entry, or higher effective ceiling on any path fails
- * unless `--allow-ceiling-change` is passed. Zero dependencies; Node.js >= 18.
+ * unless `--allow-ceiling-change` is passed. Zero dependencies; Node.js >= 24.
  *
  * Exit codes: 0 within budget (or --list), 1 budget violation, 2 usage, manifest, or environment error.
  */

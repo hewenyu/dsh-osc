@@ -74,7 +74,7 @@ Use when a repository lacks `AGENTS.md`, or has one that grew into a wall. Most 
 
 ## Tools
 
-Zero-dependency Node.js (>= 18) scripts. Run from `scripts/` with `--root <repo>`, or copy into `scripts/governance/`. Each supports `--help` and `--version`; exit `0` ok, `1` violation, `2` usage/config error.
+Zero-dependency Node.js (>= 24) scripts. Run from `scripts/` with `--root <repo>`, or copy into `scripts/governance/`. Each supports `--help` and `--version`; exit `0` ok, `1` violation, `2` usage/config error.
 
 | Script | Enforces |
 |---|---|

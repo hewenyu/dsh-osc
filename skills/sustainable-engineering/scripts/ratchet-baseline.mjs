@@ -12,7 +12,7 @@
  * config and baseline with the merge-base of <ref> and HEAD and fails on any loosening unless
  * `--allow-loosening` is passed; `--prune --base <ref>` carries allowances along files the
  * change adds or renames (and modified existing files with `--carry-existing`). No command adds
- * an allowance to a recorded rule. Zero dependencies; Node.js >= 18.
+ * an allowance to a recorded rule. Zero dependencies; Node.js >= 24.
  *
  * Exit codes: 0 clean, 1 new, stale, unrecorded, or loosened findings, 2 usage, config, or
  * environment error.

@@ -9,7 +9,7 @@
 
 [![Verify](https://github.com/hewenyu/dsh-osc/actions/workflows/verify.yml/badge.svg)](https://github.com/hewenyu/dsh-osc/actions/workflows/verify.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Node.js >= 18](https://img.shields.io/badge/Node.js-%3E%3D18-339933)](skills/sustainable-engineering/scripts/)
+[![Node.js >= 24](https://img.shields.io/badge/Node.js-%3E%3D24-339933)](skills/sustainable-engineering/scripts/)
 [![Zero Dependencies](https://img.shields.io/badge/Dependencies-0-2ea44f)](skills/sustainable-engineering/scripts/)
 [![Skill](https://img.shields.io/badge/Skill-sustainable--engineering-8A2BE2)](skills/sustainable-engineering/SKILL.md)
 
@@ -86,7 +86,7 @@ DEST=~/.agents/skills             # Codex 用户全局；Antigravity 用 ~/.gemi
 
 ## 🛠 它不只是 Prompt：开箱即用的机械门禁
 
-内置 **9 个零依赖 Node.js 18+ 脚本**（核心 6 + 文档管家 1 + `unslop` 1 + `adversarial-review` 1），可拷入 `scripts/governance/` 接入 CI：
+内置 **9 个零依赖 Node.js 24+ 脚本**（核心 6 + 文档管家 1 + `unslop` 1 + `adversarial-review` 1），可拷入 `scripts/governance/` 接入 CI：
 
 ```text
 $ node scripts/governance/verify-doc-budgets.mjs --list
@@ -198,7 +198,7 @@ node "$S/ratchet-baseline.mjs" --root . --help
 
 按自身规则维护（[AGENTS.md](AGENTS.md)、[.agents/notes/](.agents/notes/README.md)）：
 
-- **192 项并行正/反向对照、契约一致性与隔离测试**（Node 18 / 22+ CI）
+- **192 项并行正/反向对照、契约一致性与隔离测试**（Node 24 CI）
 - **Claude Code / Codex / Antigravity 三方对抗评审通过**
 
 ---

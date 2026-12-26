@@ -9,7 +9,7 @@
  * Required sections must carry visible content other than HTML comments or a bare TODO/TBD.
  * With `--base <ref>`, relative to the merge-base of the ref and HEAD, files under `archived/`
  * must be unchanged and files under `rejected/` may only be added or deleted unless
- * `--allow-frozen-change` is passed. Zero dependencies; Node.js >= 18.
+ * `--allow-frozen-change` is passed. Zero dependencies; Node.js >= 24.
  *
  * Exit codes: 0 valid, 1 violations found, 2 usage or environment error.
  */

@@ -1,6 +1,6 @@
 # AGENTS.md
 
-This repository publishes four independent Agent Skills, each backed by standalone zero-dependency Node.js 18+ checks (9 scripts total): `sustainable-engineering` (core governance), `doc-stewardship` (small-model doc steward), `unslop` (plain briefings, anti-calque prose, and diff comment/suppression hygiene), and `adversarial-review` (read-only breaker and proof harness). Read [sustainable-engineering/SKILL.md](skills/sustainable-engineering/SKILL.md) before changing anything under `skills/`.
+This repository publishes four independent Agent Skills, each backed by standalone zero-dependency Node.js 24+ checks (9 scripts total): `sustainable-engineering` (core governance), `doc-stewardship` (small-model doc steward), `unslop` (plain briefings, anti-calque prose, and diff comment/suppression hygiene), and `adversarial-review` (read-only breaker and proof harness). Read [sustainable-engineering/SKILL.md](skills/sustainable-engineering/SKILL.md) before changing anything under `skills/`.
 
 ## Layout
 
@@ -34,7 +34,7 @@ node skills/unslop/scripts/verify-diff-hygiene.mjs --base master
 - **Independent skill installation.** Never link across sibling skill directories (`../<other-skill>`) or share runtime script imports. Every skill under `skills/` must work when copied alone.
 - **One home per fact across references.** Search before adding; link instead of restating.
 - **Stack-agnostic.** Examples use more than one language; cite [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) and [pstack](https://github.com/cursor/plugins/tree/main/pstack) as provenance, never as requirements.
-- **Scripts are standalone** `.mjs` files using only `node:` built-ins, Node.js 18+, with `--help`, `--version`, and exit codes 0 ok, 1 violation, 2 usage ([rationale](.agents/notes/implemented/architecture/2026-11-23-standalone-zero-dependency-scripts.md), [code-first gates](.agents/notes/implemented/architecture/2026-12-25-code-first-verification-gates.md)). `globSource` stays byte-identical across all six glob-using scripts.
+- **Scripts are standalone** `.mjs` files using only `node:` built-ins, Node.js 24+, with `--help`, `--version`, and exit codes 0 ok, 1 violation, 2 usage ([rationale](.agents/notes/implemented/architecture/2026-11-23-standalone-zero-dependency-scripts.md), [code-first gates](.agents/notes/implemented/architecture/2026-12-25-code-first-verification-gates.md)). `globSource` stays byte-identical across all six glob-using scripts.
 - **Every script change adds passing and negative-control tests** in its own `tests/*.test.mjs` file, run in a temporary directory removed on teardown.
 - **Templates must pass the scripts.** Keep note templates, budget manifest, ratchet config, and ownership manifest valid.
 - **`README.md` (Chinese) and `README.en.md` (English) stay aligned** on headings, relative links, install paths, and core claims (`verify-governance-tree.mjs --bilingual`).

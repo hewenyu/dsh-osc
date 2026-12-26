@@ -50,7 +50,7 @@ Lead with **plain verdict** (1–3 sentences: `APPROVE` vs `REQUEST_CHANGES`, af
 
 ## Tool
 
-[`scripts/verify-review-proof.mjs`](scripts/verify-review-proof.mjs) is a standalone zero-dependency Node.js (>= 18) script (`--help` and `--version`). Run it from this skill's directory with `--root <repo>`:
+[`scripts/verify-review-proof.mjs`](scripts/verify-review-proof.mjs) is a standalone zero-dependency Node.js (>= 24) script (`--help` and `--version`). Run it from this skill's directory with `--root <repo>`:
 
 - `--snapshot <out>`: save a pre-review worktree snapshot outside `--root`.
 - `--verify <claims.json>`: check every `file:line`, execute `safetyFact` (`proofStep >= 4`) and `reproduced`/`verified` commands in an isolated external `TMPDIR`, and compare against `--check-snapshot <file>`. Add `--require-clean`, `--drop-refuted`, `--out <file>`, `--timeout-ms <n>`, or `--json`.

@@ -11,9 +11,6 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        node: [18, 22]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -21,7 +18,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: ${{ matrix.node }}
+          node-version: 24
 
       - name: Script tests (passing cases and negative controls)
         run: node --test tests/*.test.mjs

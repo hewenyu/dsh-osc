@@ -6,7 +6,7 @@
  * Captures and verifies repository worktree snapshots, checks every cited `file:line`, executes
  * Step 4/5 safety-fact and finding reproduction commands in an isolated temp TMPDIR, separates
  * refuted claims from proven ones, and fails if the repository is mutated during verification.
- * Zero dependencies; Node.js >= 18.
+ * Zero dependencies; Node.js >= 24.
  *
  * Exit codes: 0 verified clean, 1 invalid citation, failed safetyFact, dirtied worktree, or
  * refuted claim (unless --drop-refuted), 2 usage, schema, or environment error.

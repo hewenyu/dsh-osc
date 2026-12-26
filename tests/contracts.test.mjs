@@ -305,9 +305,9 @@ describe('templates compose into the adoption rungs', () => {
       rules: [{ ...rule, allowEmpty: false }],
     }))
     write(dir, 'src/ok.ts', [
-      '// @ts-expect-error: V8 bug in Node 18',
-      '/* @ts-expect-error: V8 bug in Node 18 */',
-      '/** @ts-expect-error: V8 bug in Node 18 */',
+      '// @ts-expect-error: V8 bug in Node 24',
+      '/* @ts-expect-error: V8 bug in Node 24 */',
+      '/** @ts-expect-error: V8 bug in Node 24 */',
       "const tag = '@ts-ignore'",
       "const url = 'https://example.test/@ts-ignore'",
       'export const a = 1',
