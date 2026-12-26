@@ -9,7 +9,7 @@ Distilled from [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harnes
 
 [![Verify](https://github.com/hewenyu/dsh-osc/actions/workflows/verify.yml/badge.svg)](https://github.com/hewenyu/dsh-osc/actions/workflows/verify.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Node.js >= 18](https://img.shields.io/badge/Node.js-%3E%3D18-339933)](skills/sustainable-engineering/scripts/)
+[![Node.js >= 24](https://img.shields.io/badge/Node.js-%3E%3D24-339933)](skills/sustainable-engineering/scripts/)
 [![Zero Dependencies](https://img.shields.io/badge/Dependencies-0-2ea44f)](skills/sustainable-engineering/scripts/)
 [![Skill](https://img.shields.io/badge/Skill-sustainable--engineering-8A2BE2)](skills/sustainable-engineering/SKILL.md)
 
@@ -86,30 +86,34 @@ AI makes writing code fast, but without persistent decision memory and mechanica
 
 ## 🛠 Not Just Prompts: Zero-Dependency Checks
 
-Ships with **5 standalone Node.js 18+ scripts** (4 in `sustainable-engineering` + 1 in `doc-stewardship`, zero external dependencies) you can run directly or copy into `scripts/governance/`:
+Ships with **9 standalone Node.js 24+ scripts** (6 in `sustainable-engineering` + 1 each in `doc-stewardship`, `unslop`, and `adversarial-review`, zero external dependencies) you can run directly or copy into `scripts/governance/`:
 
 ```text
 $ node scripts/governance/verify-doc-budgets.mjs --list
-ok       277 / 600      46% AGENTS.md
-ok      1406 / 1500     94% skills/sustainable-engineering/SKILL.md
+ok       450 / 600      75% AGENTS.md
+ok      1284 / 1500     86% skills/sustainable-engineering/SKILL.md
 OVER    2410 / 2000    121% docs/AGENTS.md   ← fails CI until relocated or condensed
 
-$ node scripts/governance/ratchet-baseline.mjs --base origin/main
+$ node scripts/governance/ratchet-baseline.mjs --sarif eslint.sarif --base origin/main
 ratchet-baseline failed: 1 new finding(s)
   [no-ts-any-cast] src/worker/shutdown.ts:42  const p = proc as any
 
-$ node scripts/governance/verify-agent-notes.mjs --base origin/main
-verify-agent-notes failed:
-  .agents/notes/implemented/architecture/2026-11-23-job-queue.md: missing non-empty "## Alternatives considered"
+$ node skills/unslop/scripts/verify-diff-hygiene.mjs --base origin/main
+verify-diff-hygiene failed (1 blocking finding(s)):
+  src/worker/shutdown.ts:42  [banned-ts-ignore] Replace @ts-ignore by fixing the boundary type...
 ```
 
 | Script | Enforces | Anti-bypass design |
 |---|---|---|
-| [`verify-doc-budgets.mjs`](skills/sustainable-engineering/scripts/verify-doc-budgets.mjs) | Word ceilings on standing docs & live notes (exact + glob defaults, CJK-aware) | `--base` blocks raised ceilings, removed entries, and new exact overrides looser than base globs |
-| [`verify-agent-notes.mjs`](skills/sustainable-engineering/scripts/verify-agent-notes.mjs) | Path layout, status, non-empty sections, no `INDEX.md`, optional `--warn-words` | `--base` uses `merge-base` to freeze `archived/` and `rejected/` |
-| [`ratchet-baseline.mjs`](skills/sustainable-engineering/scripts/ratchet-baseline.mjs) | Freezes legacy debt; new findings fail; only shrinks | Multiline regex, external linter `--findings`, `git mv` move transfer, empty-scan guard, `--base` anti-loosening |
-| [`verify-md-links.mjs`](skills/sustainable-engineering/scripts/verify-md-links.mjs) | Relative Markdown links & GitHub/CJK anchors | Default-skips only named packaged starter templates; empty-scan guard |
-| [`docs-context.mjs`](skills/doc-stewardship/scripts/docs-context.mjs) | Path-to-doc declared context (`--context`), advisory diff (`--base`), integrity (`--check`) | Repeatable fragment manifests; `--base` unions base & head mappings without fake pass claims |
+| [`verify-doc-budgets.mjs`](skills/sustainable-engineering/scripts/verify-doc-budgets.mjs) | Word ceilings on standing docs & live notes (glob defaults, CJK-aware) | `--base` blocks raised ceilings and looser overrides |
+| [`verify-agent-notes.mjs`](skills/sustainable-engineering/scripts/verify-agent-notes.mjs) | Path layout, status, non-empty sections, no `INDEX.md`, `--warn-words` | `--base` freezes `archived/`/`rejected/` (`--allow-frozen-change` override) |
+| [`ratchet-baseline.mjs`](skills/sustainable-engineering/scripts/ratchet-baseline.mjs) | Freezes legacy debt; supports `match` fingerprints and native `--sarif` | `--base` blocks loosening, `--carry-existing` refactors, empty-scan guard |
+| [`verify-md-links.mjs`](skills/sustainable-engineering/scripts/verify-md-links.mjs) | Relative Markdown links & GitHub/CJK anchors | Default-skips starter templates; hardened glob parsing |
+| [`verify-governance-tree.mjs`](skills/sustainable-engineering/scripts/verify-governance-tree.mjs) | `AGENTS.md`/`CLAUDE.md` delegation, postmortems, `--append-only`, `--bilingual` | Blocks symlinks/duplicates, requires notes on new deps, `--check-change-face` |
+| [`sync-governance.mjs`](skills/sustainable-engineering/scripts/sync-governance.mjs) | Version/SHA-256 drift detection and upgrades for vendored scripts | `--check` reports drift; `--apply` upgrades cleanly |
+| [`docs-context.mjs`](skills/doc-stewardship/scripts/docs-context.mjs) | Path-to-doc declared context (`--context`), advisory diff (`--base`), `--check` | Fragmented manifests; never fakes semantic sync |
+| [`verify-diff-hygiene.mjs`](skills/unslop/scripts/verify-diff-hygiene.mjs) | Blocks new `@ts-ignore`, unexplained suppressions, banners, unlinked markers | String/regex-aware lexer + `--snapshot`/`--verify-clean` |
+| [`verify-review-proof.mjs`](skills/adversarial-review/scripts/verify-review-proof.mjs) | Verifies cited `file:line` and executes claims in isolated `TMPDIR` | Drops refuted claims; fails on worktree mutation |
 
 All scripts support `--help` and `--version`, with uniform exit codes: `0` pass, `1` violation, `2` usage/config error.
 
@@ -134,10 +138,10 @@ Every rung delivers standalone value. Stop at the rung matching your repository 
 
 | Rung | Effort | What you adopt |
 |---|---|---|
-| **Day 1** | 15 min | Root `AGENTS.md` + `CLAUDE.md` (`@AGENTS.md`); `.agents/notes/`; first note for the decision most likely to be undone (when upgrading an existing repo, merge new standing rules from [templates/AGENTS.md](skills/sustainable-engineering/templates/AGENTS.md) into root `AGENTS.md`) |
-| **Week 1** | 1–2 hrs | Wire budgets, notes, and link checks into CI; prove each fails once; one-page `docs/architecture.md` |
-| **Growing team** | Ongoing | Promote repeated review comments to checks; ratchet legacy debt; `CODEOWNERS`, local hooks, defensive patterns, postmortems |
-| **Scale** | Ongoing | Numbered core guidelines, generated catalogs + freshness checks, append-only formats & archived notes, AST/linter ratchets |
+| **Day 1** | 15 min | Root `AGENTS.md` + `CLAUDE.md` (`@AGENTS.md`); `.agents/notes/`; first note (merge new standing rules from [templates/AGENTS.md](skills/sustainable-engineering/templates/AGENTS.md) on upgrade) |
+| **Week 1** | 1–2 hrs | Wire budgets, notes, links, tree, and diff-hygiene checks into CI; prove each fails once; one-page `docs/architecture.md` |
+| **Growing team** | Ongoing | Promote repeated review comments to checks; ratchet legacy debt; `CODEOWNERS`, hooks, postmortems, executed review proofs |
+| **Scale** | Ongoing | Numbered guidelines, generated catalogs + `--check`, append-only checks, SARIF ratchets, `sync-governance.mjs` upgrades |
 
 See [adoption-ladder.md](skills/sustainable-engineering/references/adoption-ladder.md) and the [13 copy-paste templates](skills/sustainable-engineering/templates/).
 
@@ -145,7 +149,7 @@ See [adoption-ladder.md](skills/sustainable-engineering/references/adoption-ladd
 
 ## 🧪 Dogfooded & Tri-Agent Verified
 
-This repository maintains itself with its own rules ([AGENTS.md](AGENTS.md), [.agents/notes/](.agents/notes/README.md)), ships **158 automated positive, negative-control, and isolation tests** verified on Node 18 and 22+, and was stress-tested independently by **Claude Code**, **Codex**, and **Antigravity**.
+This repository maintains itself with its own rules ([AGENTS.md](AGENTS.md), [.agents/notes/](.agents/notes/README.md)), ships **192 parallel positive, negative-control, contract-parity, and isolation tests** verified on Node 24 in CI, and was stress-tested independently by **Claude Code**, **Codex**, and **Antigravity**.
 
 ## 🤝 Contributing
 
@@ -155,7 +159,10 @@ Read [AGENTS.md](AGENTS.md) before making changes, and run the full local checks
 node --test tests/*.test.mjs
 node skills/sustainable-engineering/scripts/verify-doc-budgets.mjs --manifest .github/doc-budgets.manifest.json
 node skills/sustainable-engineering/scripts/verify-md-links.mjs
-node skills/sustainable-engineering/scripts/verify-agent-notes.mjs
+node skills/sustainable-engineering/scripts/verify-agent-notes.mjs --warn-words 900
+node skills/sustainable-engineering/scripts/verify-governance-tree.mjs --bilingual README.md:README.en.md
+node skills/doc-stewardship/scripts/docs-context.mjs --manifest .github/docs-ownership.manifest.json --check
+node skills/unslop/scripts/verify-diff-hygiene.mjs --base master
 ```
 
 ## 🙏 Acknowledgements

@@ -9,7 +9,7 @@
 
 [![Verify](https://github.com/hewenyu/dsh-osc/actions/workflows/verify.yml/badge.svg)](https://github.com/hewenyu/dsh-osc/actions/workflows/verify.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Node.js >= 18](https://img.shields.io/badge/Node.js-%3E%3D18-339933)](skills/sustainable-engineering/scripts/)
+[![Node.js >= 24](https://img.shields.io/badge/Node.js-%3E%3D24-339933)](skills/sustainable-engineering/scripts/)
 [![Zero Dependencies](https://img.shields.io/badge/Dependencies-0-2ea44f)](skills/sustainable-engineering/scripts/)
 [![Skill](https://img.shields.io/badge/Skill-sustainable--engineering-8A2BE2)](skills/sustainable-engineering/SKILL.md)
 
@@ -86,33 +86,36 @@ DEST=~/.agents/skills             # Codex 用户全局；Antigravity 用 ~/.gemi
 
 ## 🛠 它不只是 Prompt：开箱即用的机械门禁
 
-内置 **5 个零依赖 Node.js 18+ 脚本**（核心 4 个 + 文档管家 1 个），可直接运行或拷入 `scripts/governance/` 接入 CI：
+内置 **9 个零依赖 Node.js 24+ 脚本**（核心 6 + 文档管家 1 + `unslop` 1 + `adversarial-review` 1），可拷入 `scripts/governance/` 接入 CI：
 
 ```text
 $ node scripts/governance/verify-doc-budgets.mjs --list
-ok       277 / 600      46% AGENTS.md
-ok      1406 / 1500     94% skills/sustainable-engineering/SKILL.md
-OVER    2410 / 2000    121% docs/AGENTS.md   ← 超过上限，CI 直接打回
+ok       450 / 600      75% AGENTS.md
+ok      1284 / 1500     86% skills/sustainable-engineering/SKILL.md
+OVER    2410 / 2000    121% docs/AGENTS.md
 
-$ node scripts/governance/ratchet-baseline.mjs --base origin/main
+$ node scripts/governance/ratchet-baseline.mjs --sarif eslint.sarif --base origin/main
 ratchet-baseline failed: 1 new finding(s)
   [no-ts-any-cast] src/worker/shutdown.ts:42  const p = proc as any
-  (legacy debt stays frozen; fix the new finding instead of growing the baseline)
 
-$ node scripts/governance/verify-agent-notes.mjs --base origin/main
-verify-agent-notes failed:
-  .agents/notes/implemented/architecture/2026-11-23-job-queue.md: missing non-empty "## Alternatives considered"
+$ node skills/unslop/scripts/verify-diff-hygiene.mjs --base origin/main
+verify-diff-hygiene failed (1 blocking finding(s)):
+  src/worker/shutdown.ts:42  [banned-ts-ignore] Replace @ts-ignore by fixing the boundary type...
 ```
 
 | 脚本 | 守住什么 | 关键防绕过 |
 |---|---|---|
-| [`verify-doc-budgets.mjs`](skills/sustainable-engineering/scripts/verify-doc-budgets.mjs) | 文档与活跃笔记字数上限（支持 glob 默认上限与 CJK） | `--base` 拦截抬高上限、删条目与新精确覆盖放宽 |
-| [`verify-agent-notes.mjs`](skills/sustainable-engineering/scripts/verify-agent-notes.mjs) | 路径、Status、非空章节、禁 `INDEX.md`、可选 `--warn-words` | `--base` 冻结 `archived/` 与 `rejected/` |
-| [`ratchet-baseline.mjs`](skills/sustainable-engineering/scripts/ratchet-baseline.mjs) | 冻结旧债，新增即失败，只减不增 | 多行正则、`--findings`、`git mv`、空扫描报错、`--base` 防放宽 |
-| [`verify-md-links.mjs`](skills/sustainable-engineering/scripts/verify-md-links.mjs) | 相对链接与 GitHub/CJK 锚点 | 默认仅跳过本 skill 占位模板、空扫描报错 |
-| [`docs-context.mjs`](skills/doc-stewardship/scripts/docs-context.mjs) | 路径→文档归属切片（`--context` / `--base` / `--check`） | 可分多个文件配置；`--base` 列出需核对的文档 |
+| [`verify-doc-budgets.mjs`](skills/sustainable-engineering/scripts/verify-doc-budgets.mjs) | 字数上限（glob 与 CJK） | `--base` 禁抬上限与放宽覆盖 |
+| [`verify-agent-notes.mjs`](skills/sustainable-engineering/scripts/verify-agent-notes.mjs) | 路径、状态、必填节、禁索引 | `--base` 冻归档/否决（可破例） |
+| [`ratchet-baseline.mjs`](skills/sustainable-engineering/scripts/ratchet-baseline.mjs) | 冻旧债、`match` 与 `--sarif` | `--base` 防放宽、`--carry-existing` |
+| [`verify-md-links.mjs`](skills/sustainable-engineering/scripts/verify-md-links.mjs) | 相对链接与 CJK 锚点 | 默认跳过模板、严查 glob |
+| [`verify-governance-tree.mjs`](skills/sustainable-engineering/scripts/verify-governance-tree.mjs) | 委托、复盘、`--append-only`、双语 | 禁软链与重复规则、新依赖必记 |
+| [`sync-governance.mjs`](skills/sustainable-engineering/scripts/sync-governance.mjs) | 脚本版本/SHA-256 巡检 | `--check` 查漂移、`--apply` 升级 |
+| [`docs-context.mjs`](skills/doc-stewardship/scripts/docs-context.mjs) | 路径→文档切片路由 | 分片合并，不伪造同步绿灯 |
+| [`verify-diff-hygiene.mjs`](skills/unslop/scripts/verify-diff-hygiene.mjs) | 拦抑制符、横幅与裸标记 | 避开字符串/正则、快照验净 |
+| [`verify-review-proof.mjs`](skills/adversarial-review/scripts/verify-review-proof.mjs) | 校 `file:line` 并实跑复现 | 失败剔除、变动工作区即红 |
 
-退出码统一：`0` 通过、`1` 违规、`2` 用法/配置错误（均支持 `--help` / `--version`）。
+退出码：`0` 通过、`1` 违规、`2` 用法/配置错误（均支持 `--help` / `--version`）。
 
 ---
 
@@ -124,66 +127,66 @@ verify-agent-notes failed:
 flowchart LR
   subgraph C["1. 上下文分层"]
     direction TB
-    A["AGENTS.md 层级<br/>常驻规则 · 字数上限"]
-    D["docs/<br/>当前事实 · 系统如何运转"]
-    N[".agents/notes/<br/>历史因果 · 为何如此 & 放弃了什么"]
+    A["AGENTS.md<br/>常驻规则"]
+    D["docs/<br/>当前事实"]
+    N[".agents/notes/<br/>历史因果"]
   end
   subgraph E["2. 机械执行"]
     direction TB
-    B["字数预算 + 链接校验"]
-    R["棘轮基线（旧债冻结，新增必红）"]
-    G["提交前快速检查 + CI 完整门禁"]
+    B["字数 / 链接 / 树 / 卫生"]
+    R["棘轮基线（支持 SARIF）"]
+    G["评审实跑 / 脚本同步"]
   end
   subgraph L["3. 演进闭环"]
     direction TB
-    P["事故复盘 → 测试 + 规则 + 门禁"]
-    V["已发布格式只追加，不覆盖"]
+    P["复盘 → 测试 + 规则 + 门禁"]
+    V["发布格式只追加"]
   end
   C --> E --> L --> C
 ```
 
 | 归属层 | 放什么 | 绝不放什么 | 深入指南 |
 |---|---|---|---|
-| `AGENTS.md`（`CLAUDE.md` 用 `@AGENTS.md`） | 常驻规则，1–3 行 + 链接 | 故事、教程、重复摘抄 | [information-architecture.md](skills/sustainable-engineering/references/information-architecture.md) |
-| `docs/` | 当前事实：架构、模块契约、手册、复盘 | 决策理由、计划、“以前/不再” | [defensive-habits.md](skills/sustainable-engineering/references/defensive-habits.md) · [evolution-and-incidents.md](skills/sustainable-engineering/references/evolution-and-incidents.md) |
-| `.agents/notes/{lifecycle}/{class}/` | 决策动机与被放弃方案 | 当下接口手册、`INDEX.md` | [agent-notes.md](skills/sustainable-engineering/references/agent-notes.md) |
-| 自动化检查（Hooks / Scripts / CI） | 重复两次以上的评审意见 | 没人跑的摆设检查 | [mechanical-enforcement.md](skills/sustainable-engineering/references/mechanical-enforcement.md) · [review-and-audit.md](skills/sustainable-engineering/references/review-and-audit.md) |
+| `AGENTS.md`（`CLAUDE.md` 用 `@AGENTS.md`） | 1–3 行规则 + 链接 | 故事、重复摘抄 | [information-architecture.md](skills/sustainable-engineering/references/information-architecture.md) |
+| `docs/` | 架构、契约、手册、复盘 | 决策理由、计划 | [defensive-habits.md](skills/sustainable-engineering/references/defensive-habits.md) · [evolution-and-incidents.md](skills/sustainable-engineering/references/evolution-and-incidents.md) |
+| `.agents/notes/{lifecycle}/{class}/` | 决策与放弃方案 | 现状手册、`INDEX.md` | [agent-notes.md](skills/sustainable-engineering/references/agent-notes.md) |
+| 自动化检查（Hooks / Scripts / CI） | 重复评审意见 | 摆设检查 | [mechanical-enforcement.md](skills/sustainable-engineering/references/mechanical-enforcement.md) · [review-and-audit.md](skills/sustainable-engineering/references/review-and-audit.md) |
 
 ---
 
 ## 🪜 渐进式落地：不要第一天上全套
 
-每级独立生效，按规模停在对应级别即可（**线上事故或正在致障的缺陷优先，可随时提前启用复盘或单条棘轮**）：
+每级独立生效（**线上事故优先，可提前启用复盘或棘轮**）：
 
-| 阶段 | 投入 | 落地内容 |
+| 阶段 | 投入 | 内容 |
 |---|---|---|
-| **Day 1** | 15 分钟 | `AGENTS.md` + `CLAUDE.md`（`@AGENTS.md`）；`.agents/notes/` 与首篇决策笔记（老项目升级请将 [模板](skills/sustainable-engineering/templates/AGENTS.md) 新规合入根 `AGENTS.md`） |
-| **Week 1** | 1–2 小时 | 预算、笔记、链接检查进 CI 并造错验红灯；一页 `docs/architecture.md` |
-| **团队成长** | 持续 | 重复评论转门禁；棘轮冻旧债；`CODEOWNERS`、本地 hook、防御习惯与复盘 |
-| **规模化** | 持续 | 编号准则、生成目录 + `--check`、已发布格式与归档笔记只追加、Linter 棘轮 |
+| **Day 1** | 15 分钟 | `AGENTS.md` + `CLAUDE.md`；`.agents/notes/`（老项目请合入 [模板](skills/sustainable-engineering/templates/AGENTS.md)） |
+| **Week 1** | 1–2 小时 | 预算、笔记、链接、树与卫生检查进 CI；一页 `docs/architecture.md` |
+| **团队成长** | 持续 | 棘轮冻旧债、`CODEOWNERS`、hook、复盘与实跑评审 |
+| **规模化** | 持续 | 编号准则、生成目录、`--append-only`、SARIF、`sync-governance.mjs` |
 
-详见 [adoption-ladder.md](skills/sustainable-engineering/references/adoption-ladder.md) 与 [13 份开箱模板](skills/sustainable-engineering/templates/)。
+详见 [adoption-ladder.md](skills/sustainable-engineering/references/adoption-ladder.md) 与 [13 份模板](skills/sustainable-engineering/templates/)。
 
 <details>
-<summary>查看完整仓库结构与独立脚本运行示例</summary>
+<summary>仓库结构与独立运行</summary>
 
 ```text
 skills/
-├── sustainable-engineering/   # 核心治理：SKILL.md、7 篇参考、13 份模板、4 个脚本
-├── doc-stewardship/           # 文档管家：增量同步、定期剪枝与 docs-context.mjs
-├── unslop/                    # 人话简报、术语信达雅、注释分流与去 AI 腔
-└── adversarial-review/        # 只读复现审查，核查搜索之外的影响范围
-tests/scripts.test.mjs         # 正/反向对照与独立隔离测试
-.agents/notes/                 # 本仓库自身的设计决策记录
+├── sustainable-engineering/   # SKILL.md、7 参考、13 模板、6 脚本
+├── doc-stewardship/           # 同步剪枝与 docs-context.mjs
+├── unslop/                    # 人话简报与 verify-diff-hygiene.mjs
+└── adversarial-review/        # 只读审查与 verify-review-proof.mjs
+tests/                         # 并行正/反向对照与隔离测试
+.agents/notes/                 # 设计决策记录
 ```
 
-脱离 Agent 直接运行脚本：
-
 ```sh
-S=~/.agents/skills/sustainable-engineering/scripts   # Claude 插件安装在 ~/.claude/plugins/cache/ 下
+S=~/.agents/skills/sustainable-engineering/scripts
 node "$S/verify-agent-notes.mjs" --root .
 node "$S/verify-doc-budgets.mjs" --root . --list
 node "$S/verify-md-links.mjs" --root .
+node "$S/verify-governance-tree.mjs" --root .
+node "$S/sync-governance.mjs" --root . --check
 node "$S/ratchet-baseline.mjs" --root . --help
 ```
 
@@ -193,22 +196,25 @@ node "$S/ratchet-baseline.mjs" --root . --help
 
 ## 🧪 自举与验证
 
-本仓库按自身规则维护（[AGENTS.md](AGENTS.md)、[.agents/notes/](.agents/notes/README.md)）：
+按自身规则维护（[AGENTS.md](AGENTS.md)、[.agents/notes/](.agents/notes/README.md)）：
 
-- **158 项正/反向对照与隔离测试**（Node 18 / 22+ CI 验证）
+- **192 项并行正/反向对照、契约一致性与隔离测试**（Node 24 CI）
 - **Claude Code / Codex / Antigravity 三方对抗评审通过**
 
 ---
 
 ## 🤝 参与贡献
 
-改动前请阅读 [AGENTS.md](AGENTS.md)，提交前运行：
+改动前读 [AGENTS.md](AGENTS.md)，提交前运行：
 
 ```sh
 node --test tests/*.test.mjs
 node skills/sustainable-engineering/scripts/verify-doc-budgets.mjs --manifest .github/doc-budgets.manifest.json
 node skills/sustainable-engineering/scripts/verify-md-links.mjs
-node skills/sustainable-engineering/scripts/verify-agent-notes.mjs
+node skills/sustainable-engineering/scripts/verify-agent-notes.mjs --warn-words 900
+node skills/sustainable-engineering/scripts/verify-governance-tree.mjs --bilingual README.md:README.en.md
+node skills/doc-stewardship/scripts/docs-context.mjs --manifest .github/docs-ownership.manifest.json --check
+node skills/unslop/scripts/verify-diff-hygiene.mjs --base master
 ```
 
 ---
