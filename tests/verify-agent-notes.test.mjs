@@ -224,6 +224,20 @@ describe('verify-agent-notes', () => {
       assert.match(option.err, /not an option/u)
       assert.equal(run('verify-agent-notes.mjs', ['--base', 'no-such-ref'], dir).code, 2)
     })
+
+    it('--allow-frozen-change waives frozen-note diffs only with --base and never waives format errors', (t) => {
+      const dir = seeded(t)
+      assert.equal(run('verify-agent-notes.mjs', ['--allow-frozen-change'], dir).code, 2)
+      write(dir, ARCHIVED, `${read(dir, ARCHIVED)}\nCorrected link.\n`)
+      const allowed = run('verify-agent-notes.mjs', ['--base', 'HEAD', '--allow-frozen-change'], dir)
+      assert.equal(allowed.code, 0, allowed.err)
+      assert.match(allowed.out, /frozen-note changes allowed by --allow-frozen-change/u)
+
+      write(dir, `${NOTES}/implemented/process/2026-01-12-bad.md`, implemented().replace('## Alternatives considered\n\n- **Keep both loaders.** Rejected: defaults drift.\n\n', ''))
+      const stillFails = run('verify-agent-notes.mjs', ['--base', 'HEAD', '--allow-frozen-change'], dir)
+      assert.equal(stillFails.code, 1)
+      assert.match(stillFails.err, /missing required section "## Alternatives considered"/u)
+    })
   })
 
   it('exits 2 when the notes directory is missing', (t) => {

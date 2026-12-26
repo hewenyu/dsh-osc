@@ -21,8 +21,9 @@ import {
 } from './helpers.mjs'
 
 const SCRIPT_NAMES = ['verify-doc-budgets.mjs', 'verify-agent-notes.mjs', 'ratchet-baseline.mjs', 'verify-md-links.mjs']
+const CORE_SCRIPTS = [...SCRIPT_NAMES, 'verify-governance-tree.mjs', 'sync-governance.mjs']
 const ALL_SCRIPTS = [
-  ...SCRIPT_NAMES.map(script => ({ dir: SCRIPTS, script, skill: 'sustainable-engineering', version: '1.3.0' })),
+  ...CORE_SCRIPTS.map(script => ({ dir: SCRIPTS, script, skill: 'sustainable-engineering', version: '1.4.0' })),
   { dir: STEWARD_SCRIPTS, script: 'docs-context.mjs', skill: 'doc-stewardship', version: '1.2.0' },
 ]
 

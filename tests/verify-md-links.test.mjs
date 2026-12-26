@@ -173,4 +173,13 @@ describe('verify-md-links', () => {
     assert.equal(failed.code, 2)
     assert.match(failed.err, /git rev-parse failed/u)
   })
+
+  it('negative control: rejects nested, unclosed, empty-alternative, and unmatched brace globs with exit 2', (t) => {
+    const dir = sandbox(t)
+    docs(dir)
+    for (const bad of ['docs/{a,b.md', 'docs/{a,{b,c}}.md', 'docs/a}.md', 'docs/{a,}.md']) {
+      const res = check(dir, '--exclude', bad)
+      assert.equal(res.code, 2, `expected exit 2 for ${bad}`)
+    }
+  })
 })

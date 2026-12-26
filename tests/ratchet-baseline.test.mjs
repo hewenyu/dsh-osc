@@ -465,5 +465,94 @@ describe('ratchet-baseline', () => {
       write(dir, 'src/existing.ts', 'export const e = 1\nconst z = w as any\n')
       assert.equal(run('ratchet-baseline.mjs', ['--prune', '--base', 'HEAD'], dir).code, 1)
     })
+
+    it('--prune --base --carry-existing moves spare allowances into an existing modified file without growing totals', (t) => {
+      const dir = adopted(t)
+      write(dir, 'src/existing.ts', 'export const e = 1\n')
+      commitAll(dir, 'add an existing file')
+      write(dir, 'src/a.ts', 'const x = y as any\nconst ok = 1\n')
+      write(dir, 'src/existing.ts', 'export const e = 1\nconst z = w as any\n')
+      assert.equal(run('ratchet-baseline.mjs', ['--carry-existing'], dir).code, 2)
+      assert.equal(run('ratchet-baseline.mjs', ['--prune', '--carry-existing'], dir).code, 2)
+      const carried = run('ratchet-baseline.mjs', ['--prune', '--base', 'HEAD', '--carry-existing'], dir)
+      assert.equal(carried.code, 0, carried.err)
+      assert.match(carried.out, /moved 1 allowance\(s\)/u)
+      assert.equal(run('ratchet-baseline.mjs', ['--base', 'HEAD'], dir).code, 0)
+
+      write(dir, 'src/existing.ts', 'export const e = 1\nconst z = w as any\nconst z = w as any\n')
+      assert.equal(run('ratchet-baseline.mjs', ['--prune', '--base', 'HEAD', '--carry-existing'], dir).code, 1)
+    })
+  })
+
+  describe('match fingerprinting, --sarif, --allow-loosening, and glob hardening', () => {
+    it('keeps allowance across surrounding line edits when fingerprint is "match" and guards fingerprint changes under --base', (t) => {
+      const cfg = {
+        baseline: BASELINE,
+        rules: [{ id: 'no-any-match', pattern: '\\bas\\s+any\\b', fingerprint: 'match', include: ['src/**/*.ts'] }],
+      }
+      const dir = adopted(t, cfg)
+      write(dir, 'src/a.ts', 'const renamedX = y as any\nconst ok = 1\nconst renamedZ = w as any\n')
+      const ok = run('ratchet-baseline.mjs', ['--base', 'HEAD'], dir)
+      assert.equal(ok.code, 0, ok.err)
+
+      config(dir, { ...cfg, rules: [{ ...cfg.rules[0], fingerprint: 'line' }] })
+      const changed = run('ratchet-baseline.mjs', ['--base', 'HEAD'], dir)
+      assert.equal(changed.code, 1)
+      assert.match(changed.err, /"fingerprint" changed/u)
+    })
+
+    it('ingests SARIF v2.1.0 with sourceRule mapping, ignores unconfigured rules, and rejects malformed or escaping SARIF', (t) => {
+      const cfg = {
+        baseline: BASELINE,
+        rules: [{ id: 'ruff-s110', external: true, sourceRule: 'S110', message: 'try-except-pass' }],
+      }
+      const dir = sandbox(t)
+      config(dir, cfg)
+      write(dir, 'app/jobs.py', 'try:\n    run()\nexcept Exception:\n    pass\n')
+      const makeSarif = results => JSON.stringify({ version: '2.1.0', runs: [{ results }] })
+      write(dir, 'report.sarif', makeSarif([
+        { ruleId: 'UNCONFIGURED', locations: [{ physicalLocation: { artifactLocation: { uri: 'app/jobs.py' }, region: { startLine: 1 } } }] },
+        { ruleId: 'S110', locations: [{ physicalLocation: { artifactLocation: { uri: 'app/jobs.py' }, region: { startLine: 3 } } }] },
+      ]))
+      const init = run('ratchet-baseline.mjs', ['--init', '--sarif', 'report.sarif'], dir)
+      assert.equal(init.code, 0, init.err)
+      assert.match(init.out, /recorded 1 existing finding/u)
+      assert.equal(run('ratchet-baseline.mjs', ['--sarif', 'report.sarif'], dir).code, 0)
+
+      write(dir, 'report.sarif', makeSarif([
+        { ruleId: 'S110', locations: [{ physicalLocation: { artifactLocation: { uri: 'app/jobs.py' }, region: { startLine: 3 } } }] },
+        { ruleId: 'S110', locations: [{ physicalLocation: { artifactLocation: { uri: 'app/other.py' }, region: { snippet: { text: 'except BaseException:' } } } }] },
+      ]))
+      assert.equal(run('ratchet-baseline.mjs', ['--sarif', 'report.sarif'], dir).code, 1)
+
+      write(dir, 'report.sarif', makeSarif([
+        { ruleId: 'S110', locations: [{ physicalLocation: { artifactLocation: { uri: '../outside.py' }, region: { snippet: { text: 'x' } } } }] },
+      ]))
+      assert.equal(run('ratchet-baseline.mjs', ['--sarif', 'report.sarif'], dir).code, 2)
+      write(dir, 'report.sarif', JSON.stringify({ version: '2.1.0' }))
+      assert.equal(run('ratchet-baseline.mjs', ['--sarif', 'report.sarif'], dir).code, 2)
+    })
+
+    it('--allow-loosening waives policy loosening only in check --base and never waives new findings', (t) => {
+      const dir = adopted(t)
+      assert.equal(run('ratchet-baseline.mjs', ['--allow-loosening'], dir).code, 2)
+      assert.equal(run('ratchet-baseline.mjs', ['--prune', '--base', 'HEAD', '--allow-loosening'], dir).code, 2)
+
+      config(dir, { ...CONFIG, exclude: ['vendor/**', 'src/ignored.ts'] })
+      assert.equal(run('ratchet-baseline.mjs', ['--base', 'HEAD'], dir).code, 1)
+      const waived = run('ratchet-baseline.mjs', ['--base', 'HEAD', '--allow-loosening'], dir)
+      assert.equal(waived.code, 0, waived.err)
+      assert.match(waived.out, /loosening allowed by --allow-loosening/u)
+
+      write(dir, 'src/new.ts', 'const k = j as any\n')
+      assert.equal(run('ratchet-baseline.mjs', ['--base', 'HEAD', '--allow-loosening'], dir).code, 1)
+    })
+
+    it('negative control: rejects nested, unclosed, empty-alternative, and unmatched brace globs with exit 2', (t) => {
+      for (const bad of ['src/{a,b.ts', 'src/{a,{b,c}}.ts', 'src/a}.ts', 'src/{a,}.ts']) {
+        const dir = setup(t, { ...CONFIG, rules: [{ ...CONFIG.rules[0], include: [bad] }] })
+        assert.equal(run('ratchet-baseline.mjs', [], dir).code, 2, `expected exit 2 for ${bad}`)
+      }
+    })
   })
 })
