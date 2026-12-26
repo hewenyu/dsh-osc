@@ -10,6 +10,7 @@ import {
   NOTES,
   parseSkillFrontmatter,
   REPO,
+  REVIEW_SCRIPTS,
   run,
   runAt,
   sandbox,
@@ -17,6 +18,7 @@ import {
   STEWARD_SCRIPTS,
   TEMPLATES,
   TIMEOUT,
+  UNSLOP_SCRIPTS,
   write,
 } from './helpers.mjs'
 
@@ -25,6 +27,8 @@ const CORE_SCRIPTS = [...SCRIPT_NAMES, 'verify-governance-tree.mjs', 'sync-gover
 const ALL_SCRIPTS = [
   ...CORE_SCRIPTS.map(script => ({ dir: SCRIPTS, script, skill: 'sustainable-engineering', version: '1.4.0' })),
   { dir: STEWARD_SCRIPTS, script: 'docs-context.mjs', skill: 'doc-stewardship', version: '1.2.0' },
+  { dir: UNSLOP_SCRIPTS, script: 'verify-diff-hygiene.mjs', skill: 'unslop', version: '1.2.0' },
+  { dir: REVIEW_SCRIPTS, script: 'verify-review-proof.mjs', skill: 'adversarial-review', version: '1.2.0' },
 ]
 
 describe('every script', () => {
@@ -48,6 +52,29 @@ describe('every script', () => {
       assert.match(printed.out, new RegExp(`\\(${skill}\\) ${version.replaceAll('.', '\\.')}`, 'u'))
     })
   }
+
+  it('keeps globSource byte-identical across all 6 glob-using scripts', () => {
+    const globScripts = [
+      join(SCRIPTS, 'verify-doc-budgets.mjs'),
+      join(SCRIPTS, 'verify-md-links.mjs'),
+      join(SCRIPTS, 'ratchet-baseline.mjs'),
+      join(SCRIPTS, 'verify-governance-tree.mjs'),
+      join(STEWARD_SCRIPTS, 'docs-context.mjs'),
+      join(UNSLOP_SCRIPTS, 'verify-diff-hygiene.mjs'),
+    ]
+    const extractGlobSource = (filePath) => {
+      const src = readFileSync(filePath, 'utf8')
+      const start = src.indexOf('function globSource(')
+      assert.notEqual(start, -1, `globSource missing in ${filePath}`)
+      const end = src.indexOf('\n}', start)
+      assert.notEqual(end, -1, `unterminated globSource in ${filePath}`)
+      return src.slice(start, end + 2)
+    }
+    const canonical = extractGlobSource(globScripts[0])
+    for (const file of globScripts.slice(1)) {
+      assert.equal(extractGlobSource(file), canonical, `globSource drifted in ${file}`)
+    }
+  })
 })
 
 describe('templates compose into the adoption rungs', () => {
@@ -330,6 +357,15 @@ describe('four-skill suite standalone isolation', () => {
 
       const links = run('verify-md-links.mjs', ['--root', dir], dir)
       assert.equal(links.code, 0, `${skill} isolated link check failed: ${links.err}`)
+
+      const isolatedScriptsDir = join(dest, 'scripts')
+      if (existsSync(isolatedScriptsDir)) {
+        for (const entry of readdirSync(isolatedScriptsDir)) {
+          if (!entry.endsWith('.mjs')) continue
+          const res = runAt(isolatedScriptsDir, entry, ['--version'], dir)
+          assert.equal(res.code, 0, `${skill}/${entry} failed in isolation: ${res.err}`)
+        }
+      }
     })
   }
 
