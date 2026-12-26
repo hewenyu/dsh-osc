@@ -167,16 +167,30 @@ describe('templates compose into the adoption rungs', () => {
       git(dir, 'checkout', '-q', '-b', 'topic')
       return dir
     }
-    const runStep = (dir) => {
+    const runStep = (dir, extraEnv = {}) => {
       const result = spawnSync('bash', ['-e', '-c', step], {
         cwd: dir, encoding: 'utf8', timeout: TIMEOUT,
-        env: { ...process.env, GOV_BASE: 'main', PATH: `${dirname(process.execPath)}${delimiter}${process.env.PATH}` },
+        env: { ...process.env, GOV_BASE: 'main', PATH: `${dirname(process.execPath)}${delimiter}${process.env.PATH}`, ...extraEnv },
       })
       return { code: result.status, out: result.stdout, err: result.stderr }
     }
 
-    it('extracts a non-empty step body that calls the checker with --base', () => {
-      assert.match(step, /node scripts\/governance\/ratchet-baseline\.mjs \$\{GOV_BASE:\+--base "\$GOV_BASE"\}/u)
+    it('extracts a non-empty step body that calls the checker with --base and override support', () => {
+      assert.match(step, /if \[ -n "\$GOV_BASE" \]; then set -- "\$@" --base "\$GOV_BASE"; fi/u)
+      assert.match(step, /if \[ -n "\$BASE_REF" \] && \[ "\$OVERRIDE" = "true" \]; then set -- "\$@" --allow-loosening; fi/u)
+      assert.match(step, /node scripts\/governance\/ratchet-baseline\.mjs "\$@"/u)
+    })
+
+    it('passes --allow-loosening only when BASE_REF is set and OVERRIDE is true', (t) => {
+      const dir = repo(t, { adopt: true })
+      write(dir, 'scripts/governance/ratchet.config.json', JSON.stringify({ ...RATCHET_CONFIG, exclude: ['src/ignored.ts'] }))
+      commitAll(dir, 'loosen ratchet config')
+      const denied = runStep(dir, { BASE_REF: 'main', OVERRIDE: 'false' })
+      assert.equal(denied.code, 1, denied.out)
+      assert.match(denied.err, /loosens the ratchet/u)
+      const allowed = runStep(dir, { BASE_REF: 'main', OVERRIDE: 'true' })
+      assert.equal(allowed.code, 0, allowed.err)
+      assert.match(allowed.out, /loosening allowed by --allow-loosening/u)
     })
 
     it('never adopted, here or at the base: skipped with exit 0', (t) => {
@@ -434,5 +448,25 @@ describe('four-skill suite standalone isolation', () => {
     assert.ok(!issues.includes('unbudgeted reference: skills/unslop/references/commented-guide.md'))
     assert.ok(issues.includes('unlinked reference in unslop/SKILL.md: references/commented-guide.md'))
     assert.ok(issues.includes('unlinked reference in unslop/SKILL.md: references/code-guide.md'))
+  })
+
+  it('keeps entry SKILL.md word counts inside documented floor/ceiling ranges and passes repo self-governance checks', () => {
+    const list = run('verify-doc-budgets.mjs', ['--root', REPO, '--manifest', '.github/doc-budgets.manifest.json', '--list'], REPO)
+    assert.equal(list.code, 0, list.err)
+    const counts = new Map()
+    for (const line of list.out.split('\n')) {
+      const m = /^(?:ok|OVER)\s+(\d+)\s+\/\s+(\d+)\s+\S+\s+(\S+)$/u.exec(line.trim())
+      if (m) counts.set(m[3], Number(m[1]))
+    }
+    const core = counts.get('skills/sustainable-engineering/SKILL.md')
+    assert.ok(core >= 900 && core <= 1500, `core SKILL.md word count ${core} outside 900..1500`)
+    for (const skill of ['doc-stewardship', 'unslop', 'adversarial-review']) {
+      const words = counts.get(`skills/${skill}/SKILL.md`)
+      assert.ok(words >= 500 && words <= 800, `${skill} SKILL.md word count ${words} outside 500..800`)
+    }
+    const tree = run('verify-governance-tree.mjs', ['--root', REPO, '--bilingual', 'README.md:README.en.md'], REPO)
+    assert.equal(tree.code, 0, tree.err)
+    const ownership = runAt(STEWARD_SCRIPTS, 'docs-context.mjs', ['--root', REPO, '--manifest', '.github/docs-ownership.manifest.json', '--check'], REPO)
+    assert.equal(ownership.code, 0, ownership.err)
   })
 })
