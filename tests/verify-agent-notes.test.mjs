@@ -253,7 +253,7 @@ describe('verify-agent-notes', () => {
       write(dir, `${NOTES}/README.md`, '# Agent Notes\n')
       write(dir, `${NOTES}/archived/architecture/2026-01-01-legacy-cache.md`, withMeta(archivedNote('Legacy cache'), ['Touches: src/cache/**']))
       write(dir, `${NOTES}/implemented/architecture/2026-01-05-one-config-loader.md`, withMeta(implemented('Use one config loader'), [
-        'Touches: src/config/**, src/cache/*.ts',
+        'Touches: src/**/*.{ts,tsx}, src/cache/*.ts',
         'Supersedes: 2026-01-01-legacy-cache.md',
       ]))
       write(dir, `${NOTES}/proposed/feature/2026-02-01-split-worker-pool.md`, withMeta(proposed, [
@@ -268,13 +268,23 @@ describe('verify-agent-notes', () => {
       const data = JSON.parse(queried.out)
       assert.equal(data.mode, 'for-paths')
       assert.equal(data.untaggedActiveNotes, 1)
-      assert.deepEqual(data.matchedNotes.map(n => n.lifecycle), ['proposed', 'implemented', 'rejected'])
+      assert.deepEqual(data.matchedNotes.map(n => n.lifecycle), ['implemented', 'proposed', 'rejected'])
+      assert.deepEqual(data.matchedNotes.map(n => n.authority), ['active-constraint', 'unshipped-proposal', 'rejected-option'])
       const impl = data.matchedNotes.find(n => n.lifecycle === 'implemented')
       assert.equal(impl.pendingSupersessionBy, `${NOTES}/proposed/feature/2026-02-01-split-worker-pool.md`)
-      assert.ok(data.totalWords > 0)
+      assert.deepEqual(impl.matchedTouches, ['src/**/*.{ts,tsx}'])
+      assert.ok(impl.bytes > 0 && impl.coreWords > 0 && impl.coreStartLine > 0 && impl.coreEndLine >= impl.coreStartLine)
+      assert.ok(data.totalWords > 0 && data.totalBytes > 0 && data.coreWords > 0)
+
+      const tsxQuery = run('verify-agent-notes.mjs', ['--for-paths', 'src/ui/button.tsx', '--json'], dir)
+      assert.equal(tsxQuery.code, 0, tsxQuery.err)
+      assert.deepEqual(JSON.parse(tsxQuery.out).matchedNotes.map(n => n.path), [`${NOTES}/implemented/architecture/2026-01-05-one-config-loader.md`])
 
       const textRes = run('verify-agent-notes.mjs', ['--for-paths', 'src/config/loader.ts'], dir)
       assert.equal(textRes.code, 0, textRes.err)
+      assert.match(textRes.out, /L2 candidates/u)
+      assert.match(textRes.out, /PROPOSAL — not yet active/u)
+      assert.match(textRes.out, /REJECTED — do not re-propose/u)
       assert.match(textRes.out, /pendingSupersessionBy/u)
       assert.match(textRes.out, /1 active note\(s\) lack Touches:/u)
 

@@ -9,13 +9,13 @@ A gate can be loosened by editing its own inputs, and every script still exits 0
 
 ## Decision
 
-`ratchet-baseline.mjs`, `verify-doc-budgets.mjs`, and `verify-agent-notes.mjs` accept `--base <ref>`. Each rejects an option-shaped ref, resolves it with `git rev-parse --verify --end-of-options <ref>^{commit}`, and compares with `git merge-base <oid> HEAD`:
+`ratchet-baseline.mjs`, `verify-doc-budgets.mjs`, `verify-agent-notes.mjs`, and `verify-governance-tree.mjs` (`--append-only`) accept `--base <ref>`. Each rejects an option-shaped ref, resolves it with `git rev-parse --verify --end-of-options <ref>^{commit}`, and compares with `git merge-base <oid> HEAD`:
 
-- `ratchet-baseline.mjs` reads the config and baseline at the merge-base with `git show` and fails when a recorded rule gains a fingerprint or count, leaves the config or the baseline, changes its pattern, flags, `multiline`, or `external` setting, loses an `include` glob, gains an `exclude` glob, or turns on `allowEmpty`, and when the config gains a top-level `exclude` glob. Every configured rule is recorded even with no findings, and a retired rule stays in the config as `{ "id", "retired": "<reason>" }` with an empty baseline entry, so `--prune` never erases adoption history.
+- `ratchet-baseline.mjs` reads the config and baseline at the merge-base with `git show` and fails when a recorded rule gains a fingerprint or count, leaves the config or the baseline, changes its pattern, flags, `multiline`, `fingerprint`, or `external` setting, loses an `include` glob, gains an `exclude` glob, or turns on `allowEmpty`, and when the config gains a top-level `exclude` glob (unless `--allow-loosening` is passed on reviewed `governance-override` PRs). Every configured rule is recorded even with no findings, and a retired rule stays in the config as `{ "id", "retired": "<reason>" }` with an empty baseline entry, so `--prune` never erases adoption history.
 - `verify-doc-budgets.mjs` fails when a ceiling rose, a budgeted entry left the manifest, or any path's effective ceiling loosened across exact and glob rules (see [glob default budgets](2026-11-28-glob-default-budgets-with-effective-ceiling-guards.md)), unless `--allow-ceiling-change` is passed; the CI templates pass it only for pull requests labelled `governance-override`.
-- `verify-agent-notes.mjs` fails on any modification or deletion under `archived/` and any modification under `rejected/`, reading `git diff --name-status --no-renames -z`.
+- `verify-agent-notes.mjs` fails on any modification or deletion under `archived/` and any modification under `rejected/` (unless `--allow-frozen-change` is passed), reading `git diff --name-status --no-renames -z`.
 
-The workflow templates bind `github.base_ref` and `github.event.before` to environment variables and pass them to the scripts as data. `templates/CODEOWNERS` assigns `scripts/governance/`, `AGENTS.md`, `CLAUDE.md`, and the workflow to an owner team, because `--base` cannot stop a change that edits the checker itself.
+The workflow templates bind `github.base_ref` to environment variables on pull requests and pass it as data (push runs skip `--base` so approved `governance-override` merges keep the default branch green). `templates/CODEOWNERS` assigns `scripts/governance/`, `AGENTS.md`, `CLAUDE.md`, and the workflow to an owner team, because `--base` cannot stop a change that edits the checker itself.
 
 ## Alternatives considered
 
@@ -26,7 +26,7 @@ The workflow templates bind `github.base_ref` and `github.event.before` to envir
 
 ## Consequences
 
-- Loosening a recorded rule, a ceiling, or a frozen note fails CI on every pull request; `tests/scripts.test.mjs` reproduces each path from the evaluations as a negative control.
+- Loosening a recorded rule, a ceiling, or a frozen note fails CI on every pull request; `tests/ratchet-baseline.test.mjs`, `tests/verify-doc-budgets.test.mjs`, and `tests/verify-agent-notes.test.mjs` reproduce each path as negative controls.
 - Adopting a brand-new rule still records whatever debt exists when it is adopted; that only ever adds protection.
 - Retiring a rule and adopting a replacement in the same change can carry more debt than the retired rule had; CODEOWNERS review of the config is the remaining guard.
 - `--base` needs the base history in the checkout (`fetch-depth: 0` in the workflow templates) and exits 2 when the ref cannot be resolved.

@@ -149,7 +149,7 @@ See [adoption-ladder.md](skills/sustainable-engineering/references/adoption-ladd
 
 ## 🧪 Dogfooded & Tri-Agent Verified
 
-This repository maintains itself with its own rules ([AGENTS.md](AGENTS.md), [.agents/notes/](.agents/notes/README.md)), ships **197 parallel positive, negative-control, contract-parity, and isolation tests** verified on Node 24 in CI, and was stress-tested independently by **Claude Code**, **Codex**, and **Antigravity**.
+This repository maintains itself with its own rules ([AGENTS.md](AGENTS.md), [.agents/notes/](.agents/notes/README.md)), ships **200 parallel positive, negative-control, contract-parity, and isolation tests** verified on Node 24 in CI, and was stress-tested independently by **Claude Code**, **Codex**, and **Antigravity**.
 
 ## 🤝 Contributing
 

@@ -22,4 +22,4 @@ Projects that ship large architectural changes across many small PRs misread "mo
 
 - Existing repositories upgrade with zero breaking changes because `--warn-words` is opt-in and non-blocking.
 - Repositories with legacy oversized notes can adopt a live-note glob cap immediately while pinning the legacy file at its measured word count in `doc-budgets.manifest.json`.
-- `tests/scripts.test.mjs` covers the multi-PR proposal lifecycle regression and `--warn-words` positive and negative cases.
+- `tests/verify-agent-notes.test.mjs` covers the multi-PR proposal lifecycle regression and `--warn-words` positive and negative cases.

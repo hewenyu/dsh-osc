@@ -30,19 +30,19 @@ Start from [templates/docs-ownership.manifest.json](../templates/docs-ownership.
 - **Keep `docs`, `coupled`, and `read` distinct:**
   - `docs`: current-state documentation describing the area's behavior. Supports `path/to/doc.md#anchor` section slices so small models read and budget only the relevant heading subtree instead of a multi-thousand-word file. Listed as review candidates in `--base` mode.
   - `coupled`: plain whole-file contract targets (shared schemas, types, or manifest files; no `#anchor`, no globs) that must stay resident verbatim when editing the area to avoid coherence debt. Surfaced in `--base` under `coupledFiles`.
-  - `read`: pinned rationale (architecture decision notes or postmortems) to read before editing; supports `#anchor` on `.md` files. Never satisfies a doc-update obligation.
-- **Budget the combined working set.** Set top-level or per-owner `maxContextWords` (CJK-aware, deduplicating overlapping `[startLine, endLine]` intervals across the same file), or override with `--max-context-words <n>`. `--check` and `--context` exit `1` when exceeded; `--base` emits an advisory warning unless `--max-context-words` is passed on the CLI. Across fragments, the minimum declared top-level `maxContextWords` applies.
+  - `read`: pinned rationale (architecture decision notes or postmortems); supports `#anchor` on `.md` files. Prefer `#decision` and `#alternatives-considered` slices so `Problem`, `Consequences`, and background load only on demand (L3). Never satisfies a doc-update obligation.
+- **Budget the combined working set.** Set top-level or per-owner `maxContextWords` (CJK-aware deterministic size proxy with UTF-8 byte/density floors for compact files like minified JSON — never an exact LLM token count), or override with `--max-context-words <n>`. `--check` and `--context` exit `1` when exceeded; `--base` emits an advisory warning unless `--max-context-words` is passed on the CLI. Across fragments, the minimum declared top-level `maxContextWords` applies.
 - **Roles only add context.** `--role doc-steward` appends role-specific guides (such as `docs/AGENTS.md`). It can never strip out root/ancestor `AGENTS.md` or mandatory `owners[].docs`.
-- **Keep every declared path and anchor real.** Every file in `docs`, `coupled`, `read`, and `roles` — plus every `#anchor` on Markdown targets — is verified on disk; a renamed file or changed heading exits `1` so manifests cannot rot silently. When a pinned `proposed/` note moves to `implemented/`, update the manifest in the same change.
-- **Avoid silent empty scopes.** `--check` exits `2` if an owner's `paths` match zero current files. Set `"allowEmpty": true` only for intentionally optional packages, and inspect the printed coverage and word-budget summary.
+- **Keep every declared path and anchor real — and never pin `archived/` notes.** Every file in `docs`, `coupled`, `read`, and `roles` plus every `#anchor` (ignoring inline-code pseudo-headings) is verified on disk; missing targets or pinned `archived/` notes fail `--check` with exit `1`. When a pinned `proposed/` note moves to `implemented/` or is archived, update the manifest in the same change.
+- **Avoid silent empty scopes.** `--check` exits `2` if an owner's `paths` match zero current files. Set `"allowEmpty": true` only for intentionally optional packages, and inspect the printed coverage and word/byte summary.
 
 ## Interpreting output honestly
 
 ### Declared minimum context (`--context`)
 
 - Accepts prospective file paths that do not exist yet, so an agent can compute its reading list before creating a new module.
-- Emits **paths, categories, word counts, line spans, and reasons** (never concatenated file contents), ordered:
-  1. `instructions` — root `AGENTS.md` (with a visible warning if absent) plus every existing ancestor `AGENTS.md` for both input paths and selected target files, root-to-leaf.
+- Emits **paths, categories, word/byte counts, line spans, and reasons** (never concatenated file contents), ordered:
+  1. `instructions` — root `AGENTS.md` (with a visible warning if absent) plus active ancestor `AGENTS.md` files root-to-leaf (skipping packaged `skills/*/templates/AGENTS.md` starters).
   2. `owner-doc` — owning current-state docs (or `#anchor` slices) from all matching owners.
   3. `coupled` — whole-file coupled contracts that must remain consistent with edits.
   4. `role-read` — additional files declared for `--role`.
@@ -53,5 +53,6 @@ Start from [templates/docs-ownership.manifest.json](../templates/docs-ownership.
 ### Advisory diff report (`--base`)
 
 - Compares `merge-base(<git-ref>, HEAD)` against the working tree (staged, unstaged, and unignored untracked files), including deletions and both sides of renames.
-- Consults **both base and current manifests** so deleting or narrowing an owner rule in a PR cannot hide its previous review candidates or `coupled` files. Mapping additions, modifications, and removals are surfaced explicitly.
+- Consults **both base and current manifests** while keeping current required `declaredContext` (budgeted) separate from `base-only` `historicalCandidates` (reported with their own word/byte totals so removed rules stay visible without inflating current working sets).
+- Distinguishes `sectionTouched` vs `fileTouched` on `#anchor` doc targets so edits elsewhere in a shared Markdown file do not look like edits to the owned section.
 - Exits `0` even when mapped docs or coupled files are untouched (advisory reminder), unless a target/anchor is missing or `--max-context-words` was explicitly passed and exceeded. Do not wrap untouched-doc reminders as hard CI blockers — that encourages dummy whitespace edits that leave documentation wrong.

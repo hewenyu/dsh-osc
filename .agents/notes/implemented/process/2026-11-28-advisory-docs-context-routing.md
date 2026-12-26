@@ -12,9 +12,9 @@ Small models struggle to select the right 2–3 docs from a large repository wit
 `skills/doc-stewardship/scripts/docs-context.mjs` serves both minimal context selection (`--context`) and change-impact review (`--base`) from one version-1 ownership schema, plus `--check` for integrity:
 
 - Repeatable `--manifest <file-or-glob>` merges package-local fragments (all paths relative to `--root`), enforcing globally unique `owners[].id` and union-merging matching `roles`.
-- `--context` outputs deduplicated, categorized declared minimum reading lists (root-to-leaf `AGENTS.md`, `owners[].docs`, additive `--role` reads, pinned `owners[].read`) and explicit `unmappedPaths`.
-- `--base <git-ref>` compares `merge-base(<ref>, HEAD)` against the working tree (staged, unstaged, untracked) using both base and current manifests so deleting or narrowing an owner rule cannot hide previous review candidates. Output is advisory (`exit 0`); touched docs remain review candidates.
-- Missing declared file targets exit 1; invalid JSON/schema, unknown roles, empty owner scopes (without `allowEmpty: true`), or Git errors exit 2.
+- `--context` outputs deduplicated, categorized declared minimum reading lists (root-to-leaf active `AGENTS.md`, excluding packaged skill template `AGENTS.md`; `owners[].docs` including `#anchor` slices; `owners[].coupled` whole-file contracts; additive `--role` reads; pinned `owners[].read` slices), byte/word cost with dense-file guards against `maxContextWords`, and explicit `unmappedPaths`.
+- `--base <git-ref>` compares `merge-base(<ref>, HEAD)` against the working tree (staged, unstaged, untracked) using both base and current manifests while keeping current required `declaredContext` separate from `base-only` `historicalCandidates` and reporting `sectionTouched` vs `fileTouched`. Output is advisory (`exit 0`); touched docs remain review candidates.
+- Missing declared file/anchor targets or pinned `archived/` notes (`--check`) exit 1; invalid JSON/schema, unknown roles, empty owner scopes (without `allowEmpty: true`), or Git errors exit 2.
 
 ## Alternatives considered
 

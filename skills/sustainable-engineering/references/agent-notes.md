@@ -69,8 +69,8 @@ The filename holds the proposal date; Git holds the rest. Only `rejected` carrie
 |---|---|
 | proposed → implemented | Move file. Set `Status: implemented`. Rewrite `## Proposal` as present-tense `## Decision`. Fold criteria/risks into `## Consequences` or `## Verification`. Delete plans. |
 | proposed → rejected | Move file. Add reason to Status. Change nothing else (`--base` freezes edits). |
-| implemented, facts drift | Update paths, names, and defaults in place; no change-history paragraphs. |
-| implemented, reversed | Write a new note with `Supersedes: <old-file>`, cross-link both, and move the old note to `archived/` in the same change. CI fails until the old note leaves `implemented/`. |
+| implemented, facts drift | Update paths, names, and defaults in place; no change-history paragraphs. Do not use `Supersedes:` for local fact drift. |
+| implemented, reversed | Full decision replacement only: write a new note with `Supersedes: <old-file>`, cross-link both, and move the old note to `archived/` in the same change. CI fails until the old note leaves `implemented/`. |
 | implemented → archived | When complete and inactive: move unchanged, add `Archived: yyyy-mm-dd` on line 4, freeze (`--base`; `--allow-frozen-change` waives under reviewed override PRs). |
 | rejected, obsolete | Delete it once the mistake is no longer tempting. |
 
@@ -84,10 +84,17 @@ One note records one decision, not a PR log. Keep multi-PR work in `proposed/` u
 
 Merge a superseded implemented note only when the owner keeps every unique rationale, alternative, consequence, and verification, and inbound links are repaired.
 
+## Progressive reading strategy (L0–L3)
+
+- **L0:** standing root/subtree `AGENTS.md`.
+- **L1:** task-direct contracts, `coupled` files, and `#anchor` doc slices.
+- **L2:** `verify-agent-notes.mjs --for-paths <path>...` (or `--for-base <ref>`) lightweight candidate metadata (title, authority tag, `matchedTouches`, core/full cost). A hit is not a mandatory full read: `implemented/` is an active constraint, `proposed/` is an unshipped proposal (not yet active), and `rejected/` is a declined option.
+- **L3:** read `#decision` / `#alternatives-considered` first; expand `Problem`, `Consequences`, or `archived/` history only when needed.
+
 ## Workflow inside a change
 
-1. Project active decisions first: `verify-agent-notes.mjs --for-paths <path>...` (or `--for-base <ref>`). Fall back to `rg -l -i "<term>" .agents/notes/{implemented,rejected,proposed} | xargs head -n 3` for untagged notes. Never re-propose a rejected option without stronger evidence. Answer "why" from notes and commits, never by guessing.
-2. Open a `proposed/` note for substantial work (with `Touches:`, plus `Supersedes:` when replacing an active note).
+1. Project L2 candidates first (fall back to `rg -l -i "<term>" .agents/notes/{implemented,rejected,proposed} | xargs head -n 3` for untagged notes). Never re-propose a rejected option without stronger evidence. Answer "why" from notes and commits, never by guessing.
+2. Open a `proposed/` note for substantial work (with `Touches:`, plus `Supersedes:` only when replacing an active decision).
 3. Move it to `implemented/` in present tense once shipped, evicting any superseded note to `archived/`, and link it from the owning `AGENTS.md` rule or README.
 
 ## Provenance

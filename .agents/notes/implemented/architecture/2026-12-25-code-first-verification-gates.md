@@ -1,7 +1,7 @@
 # Agent Note: Replace prompt-only checks with standalone deterministic gates across all four skills
 
 Status: implemented
-Touches: skills/*/scripts/*.mjs, tests/**, .github/workflows/verify.yml, .claude-plugin/marketplace.json
+Touches: skills/*/scripts/*.mjs, tests/contracts.test.mjs, .github/workflows/verify.yml, .claude-plugin/marketplace.json
 
 ## Problem
 
@@ -9,11 +9,11 @@ After expanding to four skills, only `sustainable-engineering` (4 scripts) and `
 
 ## Decision
 
-1. **Split the test suite into parallel per-tool files** (`tests/helpers.mjs`, `contracts`, `verify-doc-budgets`, `verify-agent-notes`, `ratchet-baseline`, `verify-md-links`, `docs-context`, plus tests for every new script) and verify byte-identical `globSource(glob, inBrace = false)` parity across all six glob-using scripts in `tests/contracts.test.mjs`.
-2. **Upgrade core scripts to `sustainable-engineering` v1.4.0 and add two standalone scripts:**
+1. **Split the test suite into parallel per-tool files** (`tests/helpers.mjs`, `contracts`, `verify-doc-budgets`, `verify-agent-notes`, `ratchet-baseline`, `verify-md-links`, `docs-context`, plus tests for every new script) and verify byte-identical `globSource(glob, inBrace = false)` parity and behavioral equivalence across all seven glob-using scripts in `tests/contracts.test.mjs`.
+2. **Maintain core scripts (`sustainable-engineering` v1.5.0) and add two standalone scripts:**
    - `ratchet-baseline.mjs`: canonical `globSource`, `"fingerprint": "line" | "match"`, native `--sarif <file>` with `"sourceRule"`, `--carry-existing` under `--prune --base` (default move rules remain strict), and `--allow-loosening` under check `--base`.
    - `verify-agent-notes.mjs`: `--allow-frozen-change` under `--base` (format rules stay enforced).
-   - `verify-md-links.mjs`: canonical `globSource`; `verify-doc-budgets.mjs` bumped to `v1.4.0`.
+   - `verify-md-links.mjs`: canonical `globSource`; `verify-doc-budgets.mjs` aligned on `v1.5.0`.
    - `verify-governance-tree.mjs`: checks `AGENTS.md`/`CLAUDE.md` delegation and subtree duplication, postmortems (sections, guardrail links, inbound references), `--append-only` uniqueness and merge-base freeze, `--bilingual` structural/link parity, direct dependency additions requiring Agent Notes, and optional `--check-change-face`.
    - `sync-governance.mjs`: compares SHA-256 and line-2 version headers (`--check`) and upgrades vendored `scripts/governance/` copies (`--apply`).
 3. **Equip both remaining companion skills (`unslop` v1.2.0 and `adversarial-review` v1.2.0):**

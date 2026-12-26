@@ -17,12 +17,12 @@ AI agents routinely pollute diffs with redundant comments that drift from code, 
 ## Alternatives considered
 
 - **Combine `unslop` and `adversarial-review` into one `pre-merge-review` skill.** Rejected: `unslop` edits source and docs, whereas `adversarial-review` must stay strictly read-only so parallel adversaries never mutate tracked files during review.
-- **Move all deleted comments into `docs/` and treat `docs/` as unconditional truth over code.** Rejected: function-level narration rots even faster in `docs/`, and stale docs would cause future agents to revert valid code fixes; `docs/` owns module/public contracts, while code/doc disagreement triggers verification against tests and `.agents/notes/`.
+- **Move all deleted comments into `docs/` and treat `docs/` as unconditional truth over code.** Rejected: function-level narration rots even faster in `docs/`, and stale docs would cause future agents to revert valid code fixes; `docs/` owns published contracts, while disagreement with code/tests surfaces an observed-vs-intended discrepancy to report explicitly.
 - **Ship a regex AI-slop word-blacklist script.** Rejected: context-blind word bans (`surface`, `landscape`, `plan`) cause false positives on legitimate domain terms, repeating the failure mode already rejected in [2026-11-28-advisory-docs-context-routing.md](../process/2026-11-28-advisory-docs-context-routing.md).
 - **Port `poteto-mode` and its 22 orchestration playbooks.** Rejected: couples repository governance to a specific session orchestrator and Cursor-specific features.
 
 ## Consequences
 
 - Downstream teams can install `sustainable-engineering` alone or add any subset of `doc-stewardship`, `unslop`, and `adversarial-review` with zero cross-skill link or runtime coupling.
-- `tests/scripts.test.mjs` verifies standalone isolation, frontmatter, and link resolution for all four skills independently.
+- `tests/contracts.test.mjs` verifies standalone isolation, frontmatter, and link resolution for all four skills independently.
 - Follow-up: [2026-12-21-plain-language-in-existing-skills.md](2026-12-21-plain-language-in-existing-skills.md) adds an upfront read-only deliverable gate to `unslop` so reply-only plain-language explanations and pasted-text rewrites never trigger mutating diff or comment passes.

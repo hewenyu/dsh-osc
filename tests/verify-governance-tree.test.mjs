@@ -205,7 +205,26 @@ describe('verify-governance-tree', () => {
   it('checks live path, glob, script, flag, and package.json script references in AGENTS.md and --check-refs targets', (t) => {
     const dir = sandbox(t)
     write(dir, 'package.json', JSON.stringify({ name: 'demo', scripts: { build: 'echo ok' } }, null, 2))
-    write(dir, 'scripts/check.mjs', 'const flag = "--strict"\nconsole.log(flag)\n')
+    write(dir, 'packages/web/package.json', JSON.stringify({ name: 'web', scripts: { bundle: 'echo ok' } }, null, 2))
+    write(dir, 'packages/web/scripts/web-build.mjs', [
+      "import { parseArgs } from 'node:util'",
+      "const { values } = parseArgs({ options: { minify: { type: 'boolean' } } })",
+      'console.log(values.minify)',
+      '',
+    ].join('\n'))
+    write(dir, 'scripts/check.mjs', [
+      "import { execFileSync } from 'node:child_process'",
+      "import { parseArgs } from 'node:util'",
+      "const { values } = parseArgs({ options: { strict: { type: 'boolean' }, 'for-paths': { type: 'string' } } })",
+      "if (values.strict) execFileSync('git', ['diff', '--cached'])",
+      '',
+    ].join('\n'))
+    write(dir, 'scripts/dyn.mjs', [
+      "import { parseArgs } from 'node:util'",
+      'const sharedOpts = {}',
+      'parseArgs({ options: { ...sharedOpts } })',
+      '',
+    ].join('\n'))
     write(dir, 'src/sub/app.ts', 'export const ok = true\n')
     write(dir, 'tests/app.test.mjs', 'export {}\n')
     write(dir, 'docs/guide.md', '# Guide\n\nSee `src/sub/app.ts:1`, `scripts/check.mjs`, and [postmortem](postmortem/2026-01-10-old.md).\n')
@@ -213,11 +232,14 @@ describe('verify-governance-tree', () => {
     write(dir, 'AGENTS.md', [
       '# Root',
       '',
-      'Run `npm run build`, `node scripts/check.mjs --strict`, and check `src/sub/`, `src/sub/app.ts:1`, `tests/*.test.mjs`, and `docs/guide.md`.',
+      'Run `npm run build`, `node scripts/check.mjs --strict --for-paths src/sub`, `node scripts/dyn.mjs --custom-flag`, and check `src/sub/`, `src/sub/app.ts:1`, `tests/*.test.mjs`, and `docs/guide.md`.',
       '',
       '```sh',
-      'node scripts/check.mjs --strict',
+      'node scripts/check.mjs --strict --for-paths src/sub',
       'npm run build',
+      'cd packages/web',
+      'node scripts/web-build.mjs --minify',
+      'npm run bundle',
       '```',
       '',
       'Ignore placeholder `src/<name>.ts`, external `github.com/org/repo.git`, and postmortem history.',
@@ -227,6 +249,7 @@ describe('verify-governance-tree', () => {
 
     const ok = run('verify-governance-tree.mjs', ['--check-refs', 'docs/**/*.md'], dir)
     assert.equal(ok.code, 0, ok.err)
+    assert.match(ok.err, /skipped static check for "--custom-flag"/u)
 
     write(dir, 'AGENTS.md', [
       '# Root',
@@ -236,7 +259,10 @@ describe('verify-governance-tree', () => {
       '```sh',
       'node scripts/missing.mjs',
       'node scripts/check.mjs --removed-flag',
+      'node scripts/check.mjs --cached',
+      'node scripts/check.mjs --for-path src/sub',
       'npm run old-script',
+      'cd packages/web && npm run missing-bundle',
       '```',
       '',
     ].join('\n'))
@@ -247,7 +273,10 @@ describe('verify-governance-tree', () => {
     assert.match(stale.err, /matches zero files/u)
     assert.match(stale.err, /missing script "scripts\/missing\.mjs"/u)
     assert.match(stale.err, /unknown flag "--removed-flag"/u)
+    assert.match(stale.err, /unknown flag "--cached"/u)
+    assert.match(stale.err, /unknown flag "--for-path"/u)
     assert.match(stale.err, /missing package\.json script "old-script"/u)
+    assert.match(stale.err, /missing package\.json script "missing-bundle"/u)
 
     assert.equal(run('verify-governance-tree.mjs', ['--no-ref-check'], dir).code, 0)
     assert.equal(run('verify-governance-tree.mjs', ['--no-ref-check', '--check-refs', 'docs/guide.md'], dir).code, 2)

@@ -245,15 +245,18 @@ function anchorsOf(file) {
     occurrences.set(id, 0)
     anchors.add(id)
   }
-  const lines = visibleText(readFileSync(file, 'utf8'), { keepCodeText: true }).split('\n')
+  const rawNoCodeLines = visibleText(readFileSync(file, 'utf8'), { keepCodeText: false }).split('\n')
+  const keepCodeLines = visibleText(readFileSync(file, 'utf8'), { keepCodeText: true }).split('\n')
   const isParagraph = line => line.trim() !== '' && !/^\s{0,3}(?:#{1,6}(?:\s|$)|>|\||(?:=+|-+)\s*$)/u.test(line) && !LIST_ITEM.test(line)
-  lines.forEach((line, index) => {
+  rawNoCodeLines.forEach((line, index) => {
     const heading = /^\s{0,3}#{1,6}\s+(.*?)(?:\s+#+)?\s*$/u.exec(line)
-    if (heading) addHeading(heading[1])
-    else if (/^\s{0,3}(?:=+|-+)\s*$/u.test(line) && index > 0 && isParagraph(lines[index - 1])) {
+    if (heading) {
+      const titleMatch = /^\s{0,3}#{1,6}\s+(.*?)(?:\s+#+)?\s*$/u.exec(keepCodeLines[index] ?? '')
+      addHeading(titleMatch ? titleMatch[1] : heading[1])
+    } else if (/^\s{0,3}(?:=+|-+)\s*$/u.test(line) && index > 0 && isParagraph(rawNoCodeLines[index - 1])) {
       let start = index - 1
-      while (start > 0 && isParagraph(lines[start - 1])) start--
-      addHeading(lines.slice(start, index).map(item => item.trim()).join(' '))
+      while (start > 0 && isParagraph(rawNoCodeLines[start - 1])) start--
+      addHeading(keepCodeLines.slice(start, index).map(item => item.trim()).join(' '))
     }
     for (const match of line.matchAll(/<a\s+[^>]*(?:id|name)=["']([^"']+)["']/giu)) anchors.add(match[1].toLowerCase())
   })

@@ -19,7 +19,7 @@ Updating the note that already owns a decision satisfies the rule; do not create
 
 ## Layout
 
-`{lifecycle}/{class}/yyyy-mm-dd-topic.md`. The date is when the topic was first proposed. The path is the index: there is no `INDEX.md`, so parallel branches never conflict on one file. Before designing, project matching active notes first:
+`{lifecycle}/{class}/yyyy-mm-dd-topic.md`. The date is when the topic was first proposed. The path is the index: there is no `INDEX.md`, so parallel branches never conflict on one file. Before designing, project L2 candidate metadata first (read `#decision`/`#alternatives-considered` before expanding full notes):
 
 ```sh
 node scripts/governance/verify-agent-notes.mjs --for-paths <touched-paths>
@@ -28,10 +28,10 @@ rg -l -i "<module or concept>" .agents/notes/{implemented,rejected,proposed} | x
 
 Titles name the chosen option and the one it beat ("SQLite, not Redis, for local job state") so this search finds both.
 
-- `proposed/` — reviewed before building; may use future tense.
-- `implemented/` — shipped; present tense; kept current when paths, names, or defaults move.
-- `rejected/` — declined; kept only while it prevents a tempting mistake.
-- `archived/` — frozen history; never edited; not current authority.
+- `proposed/` — unshipped proposal (not an active constraint); reviewed before building.
+- `implemented/` — shipped active constraint; present tense; update paths, names, and defaults in place when facts drift.
+- `rejected/` — declined option; kept only while it prevents a tempting mistake.
+- `archived/` — frozen history; never edited; not active authority.
 
 | Class | Covers |
 |---|---|
@@ -54,7 +54,8 @@ Line 1 `# Agent Note: <title>`, line 3 `Status: proposed | implemented | rejecte
 
 - proposed → implemented: move the file, set `Status: implemented`, rewrite Proposal as a present-tense Decision, fold Acceptance criteria and Risks into Consequences.
 - proposed → rejected: move the file, add the reason to the Status line, change nothing else.
-- Reversing a decision: write a new note with `Supersedes: <old-file>`, cross-link both, and move the old note to `archived/` in the same change.
+- Local fact drift: edit the existing `implemented/` note in place; do not use `Supersedes:`.
+- Replacing a decision: write a new note with `Supersedes: <old-file>`, cross-link both, and move the old note to `archived/` in the same change.
 - implemented → archived: move unchanged, add `Archived: yyyy-mm-dd` below the Status line, then freeze.
 
 `node scripts/governance/verify-agent-notes.mjs` enforces the layout, metadata, supersession eviction, and format.

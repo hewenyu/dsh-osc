@@ -182,4 +182,12 @@ describe('verify-md-links', () => {
       assert.equal(res.code, 2, `expected exit 2 for ${bad}`)
     }
   })
+
+  it('negative control: inline-code pseudo-headings do not create valid Markdown anchors', (t) => {
+    const dir = sandbox(t)
+    write(dir, 'README.md', '# Real\n\n`## Fake Anchor`\n\n[broken](#fake-anchor)\n')
+    const bad = check(dir)
+    assert.equal(bad.code, 1)
+    assert.match(bad.err, /#fake-anchor/u)
+  })
 })

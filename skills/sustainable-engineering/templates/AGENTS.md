@@ -20,12 +20,12 @@ node scripts/governance/ratchet-baseline.mjs   # once the ratchet is adopted (Gr
 
 ## Before designing a change
 
-- **Query decision memory first.** Run `node scripts/governance/verify-agent-notes.mjs --for-paths <touched-paths>` (and `rg -l -i "<module or concept>" .agents/notes/{implemented,rejected,proposed} | xargs head -n 3` for untagged notes). Never re-propose a rejected option without new evidence that beats its recorded reason ([format](.agents/notes/README.md)).
+- **Query decision memory first.** Run `node scripts/governance/verify-agent-notes.mjs --for-paths <touched-paths>` (L2 candidates: `proposed/` notes are unshipped proposals, not active rules; read `#decision`/`#alternatives-considered` before full notes) and `rg -l -i "<module or concept>" .agents/notes/{implemented,rejected,proposed} | xargs head -n 3` for untagged notes. Never re-propose a rejected option without new evidence that beats its recorded reason ([format](.agents/notes/README.md)).
 - **Mock only external boundaries** (network, clock, model API). Verify external state through the real entry path: the shipped CLI, server, or loader, not a hand-assembled object.
 
 ## Conventions
 
-- **Verify instructions against live code and tests.** When documentation or an instruction file disagrees with existing tested code, follow the behavior proven by the code and passing tests, and report each conflict explicitly in your reply — never rewrite working code to match stale prose.
+- **Observed vs. intended behavior.** Code and tests establish observed behavior; explicit requirements, acceptance criteria, and published contracts establish intended behavior. When they disagree, identify and report the discrepancy — do not silently discard requirements or change working code solely to match unverified prose.
 - **One home per fact.** State a rule once, in its owning document, and link to it elsewhere ([tiers](docs/AGENTS.md)).
 - **Keep current state in `docs/` and rationale in notes.** Never put history, plans, or rejected alternatives in `docs/` or code comments ([format](.agents/notes/README.md)).
 - **Default to no comments.** Reshape confusing code instead of explaining it; encode warning comments into types, tests, or ratchets; put module/public contracts in `docs/` and rationale in `.agents/notes/`. Keep only external quirks, public SDK docstrings, formatter or explained linter directives, license headers, and one-line links to an owning note, issue, or postmortem.

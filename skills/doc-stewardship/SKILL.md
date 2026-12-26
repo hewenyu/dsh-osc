@@ -40,12 +40,12 @@ Use on a fixed cadence (for example weekly or every 20 merged PRs) over a finite
 
 ## Tool and template
 
-- [`scripts/docs-context.mjs`](scripts/docs-context.mjs): zero-dependency Node.js (>= 24) script. Modes: `--context <paths...>`, `--base <git-ref>`, `--check`. Supports repeatable `--manifest <file-or-glob>` fragments, `doc.md#anchor` section slices, `coupled` whole-file contracts, and CJK-aware working-set budgets (`maxContextWords` / `--max-context-words`).
+- [`scripts/docs-context.mjs`](scripts/docs-context.mjs): zero-dependency Node.js (>= 24) script (`--context`, `--base`, `--check`). Supports `--manifest` fragments, `#anchor` slices, `coupled` contracts, `archived/` pin checks, dense-file byte guards (word budgets are proxies, not token counts), and `base-only` candidate separation.
 - [`templates/docs-ownership.manifest.json`](templates/docs-ownership.manifest.json): starter ownership manifest (version 1).
 
 ## References
 
 | Load | When |
 |---|---|
-| [stewardship-workflows.md](references/stewardship-workflows.md) | Running incremental sync, periodic pruning, or splitting hot docs |
-| [ownership-routing.md](references/ownership-routing.md) | Authoring or fragmenting ownership manifests and interpreting routing output |
+| [stewardship-workflows.md](references/stewardship-workflows.md) | Incremental sync, periodic pruning, splitting hot docs |
+| [ownership-routing.md](references/ownership-routing.md) | Authoring manifests and interpreting routing output |

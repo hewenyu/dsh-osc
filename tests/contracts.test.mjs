@@ -75,6 +75,28 @@ describe('every script', () => {
     for (const file of globScripts.slice(1)) {
       assert.equal(extractGlobSource(file), canonical, `globSource drifted in ${file}`)
     }
+    class UsageError extends Error {}
+    const samples = [
+      ['src/**/*.{ts,tsx}', ['src/a.ts', 'src/deep/b.tsx', 'src/c.js', 'lib/a.ts']],
+      ['**/AGENTS.md', ['AGENTS.md', 'docs/AGENTS.md', 'a/b/AGENTS.md', 'docs/AGENTS.mdx']],
+      ['skills/*/scripts/*.mjs', ['skills/unslop/scripts/verify-diff-hygiene.mjs', 'skills/a/b/scripts/x.mjs', 'skills/unslop/SKILL.md']],
+      ['src/file?.ts', ['src/file1.ts', 'src/file12.ts', 'src/file/.ts']],
+      ['dir/a+b(1).ts', ['dir/a+b(1).ts', 'dir/aab(1).ts']],
+    ]
+    for (const file of globScripts) {
+      const fnBody = extractGlobSource(file)
+      const compile = new Function('UsageError', `${fnBody}; return globSource`)(UsageError)
+      for (const [glob, candidates] of samples) {
+        const re = new RegExp(`^${compile(glob)}$`, 'u')
+        const canonicalRe = new RegExp(`^${new Function('UsageError', `${canonical}; return globSource`)(UsageError)(glob)}$`, 'u')
+        assert.deepEqual(candidates.map(c => re.test(c)), candidates.map(c => canonicalRe.test(c)), `glob behavior drifted for ${glob} in ${file}`)
+      }
+      assert.equal(new RegExp(`^${compile('src/**/*.{ts,tsx}')}$`, 'u').test('src/deep/b.tsx'), true)
+      assert.equal(new RegExp(`^${compile('src/**/*.{ts,tsx}')}$`, 'u').test('src/deep/b.js'), false)
+      for (const bad of ['src/{a,{b,c}}', 'src/{unclosed', 'src/{a,}', 'src/a}']) {
+        assert.throws(() => compile(bad), UsageError, `expected UsageError for ${bad} in ${file}`)
+      }
+    }
   })
 })
 
@@ -120,8 +142,9 @@ describe('templates compose into the adoption rungs', () => {
     write(dir, 'docs/CLAUDE.md', '@AGENTS.md\n')
     write(dir, 'docs/architecture.md', '# Architecture\n\nOne-page map.\n')
     write(dir, 'scripts/governance/doc-budgets.manifest.json', readFileSync(join(TEMPLATES, 'doc-budgets.manifest.json'), 'utf8'))
-    copyScripts(dir, ['verify-doc-budgets.mjs', 'verify-agent-notes.mjs', 'verify-md-links.mjs'])
-    for (const script of ['verify-doc-budgets.mjs', 'verify-agent-notes.mjs', 'verify-md-links.mjs']) {
+    const week1Scripts = ['verify-doc-budgets.mjs', 'verify-agent-notes.mjs', 'verify-md-links.mjs', 'verify-governance-tree.mjs']
+    copyScripts(dir, week1Scripts)
+    for (const script of week1Scripts) {
       const result = node(dir, script)
       assert.equal(result.code, 0, `${script}: ${result.err}`)
     }
@@ -129,6 +152,12 @@ describe('templates compose into the adoption rungs', () => {
     commitAll(dir, 'week 1')
     assert.equal(node(dir, 'verify-doc-budgets.mjs', '--base', 'HEAD').code, 0)
     assert.equal(node(dir, 'verify-agent-notes.mjs', '--base', 'HEAD').code, 0)
+    assert.equal(node(dir, 'verify-governance-tree.mjs', '--base', 'HEAD').code, 0)
+
+    write(dir, 'scripts/governance/ratchet.config.json', JSON.stringify({ baseline: 'scripts/governance/ratchet.baseline.json', rules: [] }))
+    const missingAdopted = node(dir, 'verify-governance-tree.mjs')
+    assert.equal(missingAdopted.code, 1)
+    assert.match(missingAdopted.err, /missing script "scripts\/governance\/ratchet-baseline\.mjs"/u)
   })
 
   it('the workflow templates skip the ratchet until adopted and keep GitHub expressions out of shell text', () => {
@@ -469,5 +498,51 @@ describe('four-skill suite standalone isolation', () => {
     assert.equal(tree.code, 0, tree.err)
     const ownership = runAt(STEWARD_SCRIPTS, 'docs-context.mjs', ['--root', REPO, '--manifest', '.github/docs-ownership.manifest.json', '--check'], REPO)
     assert.equal(ownership.code, 0, ownership.err)
+  })
+
+  it('replays all 9 scripts solo and paired with tests under --role doc-steward within existing budgets and recalls bilingual contracts', () => {
+    const pairs = [
+      ['skills/sustainable-engineering/scripts/verify-doc-budgets.mjs', 'tests/verify-doc-budgets.test.mjs', 'skills/sustainable-engineering/SKILL.md', 3600],
+      ['skills/sustainable-engineering/scripts/verify-agent-notes.mjs', 'tests/verify-agent-notes.test.mjs', 'skills/sustainable-engineering/SKILL.md', 3600],
+      ['skills/sustainable-engineering/scripts/ratchet-baseline.mjs', 'tests/ratchet-baseline.test.mjs', 'skills/sustainable-engineering/SKILL.md', 3600],
+      ['skills/sustainable-engineering/scripts/verify-md-links.mjs', 'tests/verify-md-links.test.mjs', 'skills/sustainable-engineering/SKILL.md', 3600],
+      ['skills/sustainable-engineering/scripts/verify-governance-tree.mjs', 'tests/verify-governance-tree.test.mjs', 'skills/sustainable-engineering/SKILL.md', 3600],
+      ['skills/sustainable-engineering/scripts/sync-governance.mjs', 'tests/sync-governance.test.mjs', 'skills/sustainable-engineering/SKILL.md', 3600],
+      ['skills/doc-stewardship/scripts/docs-context.mjs', 'tests/docs-context.test.mjs', 'skills/doc-stewardship/SKILL.md', 2800],
+      ['skills/unslop/scripts/verify-diff-hygiene.mjs', 'tests/verify-diff-hygiene.test.mjs', 'skills/unslop/SKILL.md', 2800],
+      ['skills/adversarial-review/scripts/verify-review-proof.mjs', 'tests/verify-review-proof.test.mjs', 'skills/adversarial-review/SKILL.md', 2800],
+    ]
+    const readmeZhLines = readFileSync(join(REPO, 'README.md'), 'utf8').split(/\r?\n/u)
+    const readmeEnLines = readFileSync(join(REPO, 'README.en.md'), 'utf8').split(/\r?\n/u)
+    for (const [scriptPath, testPath, skillDoc, maxBudget] of pairs) {
+      const baseName = scriptPath.split('/').pop()
+      for (const paths of [[scriptPath], [scriptPath, testPath]]) {
+        const res = runAt(STEWARD_SCRIPTS, 'docs-context.mjs', [
+          '--root', REPO,
+          '--manifest', '.github/docs-ownership.manifest.json',
+          '--context', ...paths,
+          '--role', 'doc-steward',
+          '--json',
+        ], REPO)
+        assert.equal(res.code, 0, `${paths.join(' + ')}: ${res.err}`)
+        const data = JSON.parse(res.out)
+        assert.equal(data.overBudget, false, `${paths.join(' + ')} over budget`)
+        assert.ok(data.maxContextWords <= maxBudget, `${paths.join(' + ')} budget ${data.maxContextWords} > ${maxBudget}`)
+        assert.ok(data.readList.some(i => i.category === 'instructions' && i.path === 'AGENTS.md'))
+        assert.ok(!data.readList.some(i => i.path === 'skills/sustainable-engineering/templates/AGENTS.md'))
+        assert.ok(data.readList.some(i => i.category === 'role-read' && i.path === '.agents/notes/README.md'))
+        assert.ok(data.readList.some(i => i.category === 'owner-doc' && i.path === skillDoc))
+        assert.ok(data.readList.some(i => i.category === 'coupled' && i.path === '.claude-plugin/marketplace.json'))
+        assert.ok(data.readList.some(i => i.category === 'rationale' && i.path.endsWith('#decision')))
+        assert.ok(data.readList.some(i => i.category === 'rationale' && i.path.endsWith('#alternatives-considered')))
+        const zhSlice = data.readList.find(i => i.category === 'owner-doc' && i.path.startsWith('README.md#'))
+        const enSlice = data.readList.find(i => i.category === 'owner-doc' && i.path.startsWith('README.en.md#'))
+        assert.ok(zhSlice && enSlice, `missing bilingual README slices for ${paths.join(' + ')}`)
+        const zhText = readmeZhLines.slice(zhSlice.startLine - 1, zhSlice.endLine).join('\n')
+        const enText = readmeEnLines.slice(enSlice.startLine - 1, enSlice.endLine).join('\n')
+        assert.ok(zhText.includes(baseName), `README.md slice missing ${baseName}`)
+        assert.ok(enText.includes(baseName), `README.en.md slice missing ${baseName}`)
+      }
+    }
   })
 })

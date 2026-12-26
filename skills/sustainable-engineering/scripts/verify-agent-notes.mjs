@@ -74,7 +74,17 @@ Exit codes: 0 ok, 1 violations, 2 usage or environment error.`
 const LIFECYCLES = ['proposed', 'implemented', 'rejected', 'archived']
 const LIVE_LIFECYCLES = new Set(['proposed', 'implemented'])
 const ACTIVE_LIFECYCLES = new Set(['proposed', 'implemented', 'rejected'])
-const LIFECYCLE_ORDER = { proposed: 0, implemented: 1, rejected: 2 }
+const LIFECYCLE_ORDER = { implemented: 0, proposed: 1, rejected: 2 }
+const LIFECYCLE_AUTHORITY = {
+  implemented: 'active-constraint',
+  proposed: 'unshipped-proposal',
+  rejected: 'rejected-option',
+}
+const AUTHORITY_TAG = {
+  implemented: 'ACTIVE',
+  proposed: 'PROPOSAL — not yet active',
+  rejected: 'REJECTED — do not re-propose without new evidence',
+}
 const DEFAULT_CLASSES = ['feature', 'bug-fix', 'simplification', 'architecture', 'process', 'testing']
 const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/gu
 const CJK_PUNCTUATION_ONLY = /^[\u3000-\u303f\uff00-\uff65]+$/u
@@ -147,6 +157,25 @@ function globSource(glob, inBrace = false) {
 
 function compileGlob(glob) {
   return new RegExp(`^${globSource(glob)}$`, 'u')
+}
+
+function splitTopLevelCommas(raw) {
+  const parts = []
+  let current = ''
+  let depth = 0
+  for (let i = 0; i < raw.length; i++) {
+    const char = raw[i]
+    if (char === '{') depth++
+    else if (char === '}' && depth > 0) depth--
+    if (char === ',' && depth === 0) {
+      parts.push(current.trim())
+      current = ''
+    } else {
+      current += char
+    }
+  }
+  parts.push(current.trim())
+  return parts
 }
 
 function validateRelPath(value, what) {
@@ -320,7 +349,7 @@ function checkFormat(text, lifecycle, fileName, fail) {
       if (seenMeta.has('Touches')) fail(`line ${metaEnd + 1}: duplicate "Touches:" header`)
       else {
         seenMeta.add('Touches')
-        const parts = rawValue.split(',').map(item => item.trim())
+        const parts = splitTopLevelCommas(rawValue)
         if (rawValue.trim() === '' || parts.some(item => item.length === 0)) {
           fail(`line ${metaEnd + 1}: "Touches:" requires one or more comma-separated globs or paths`)
         } else {
@@ -392,9 +421,18 @@ function checkFormat(text, lifecycle, fileName, fail) {
     }
   }
 
+  let coreStartLine = null
+  let coreEndLine = null
+  let coreWords = 0
   for (const [index, heading] of headings.entries()) {
-    if (!REQUIRED[lifecycle].includes(heading.title)) continue
     const next = headings[index + 1]
+    const sectionEnd = next ? next.number - 1 : lines.length
+    if (heading.title === 'Decision' || heading.title === 'Proposal' || heading.title === 'Alternatives considered') {
+      coreStartLine = coreStartLine === null ? heading.number : Math.min(coreStartLine, heading.number)
+      coreEndLine = coreEndLine === null ? sectionEnd : Math.max(coreEndLine, sectionEnd)
+      coreWords += countWords(lines.slice(heading.number - 1, sectionEnd).join('\n'))
+    }
+    if (!REQUIRED[lifecycle].includes(heading.title)) continue
     const body = prose
       .filter(line => line.number > heading.number && (next === undefined || line.number < next.number))
       .map(line => line.text.trim())
@@ -413,6 +451,10 @@ function checkFormat(text, lifecycle, fileName, fail) {
     touchRegexes,
     supersedes,
     words: countWords(text),
+    bytes: Buffer.byteLength(text, 'utf8'),
+    coreWords,
+    coreStartLine,
+    coreEndLine,
   }
 }
 
@@ -690,15 +732,22 @@ function main() {
       .map((note) => {
         const matchedPaths = targetPaths.filter(p => note.touchRegexes.some(re => re.test(p)))
         if (matchedPaths.length === 0) return null
+        const matchedTouches = note.touches.filter((glob, idx) => targetPaths.some(p => note.touchRegexes[idx].test(p)))
         const pendingList = pendingBy.get(note.fileName)
         return {
           path: note.relPath,
           lifecycle: note.lifecycle,
+          authority: LIFECYCLE_AUTHORITY[note.lifecycle],
           class: note.className,
           title: note.title,
           status: note.status,
           words: note.words,
+          bytes: note.bytes,
+          coreWords: note.coreWords,
+          coreStartLine: note.coreStartLine,
+          coreEndLine: note.coreEndLine,
           matchedPaths,
+          matchedTouches,
           touches: note.touches,
           supersedes: note.supersedes,
           pendingSupersessionBy: pendingList ? [...pendingList].sort().join(', ') : null,
@@ -707,15 +756,27 @@ function main() {
       .filter(Boolean)
       .sort((a, b) => (LIFECYCLE_ORDER[a.lifecycle] - LIFECYCLE_ORDER[b.lifecycle]) || a.path.localeCompare(b.path))
     const totalWords = matchedNotes.reduce((sum, note) => sum + note.words, 0)
+    const totalBytes = matchedNotes.reduce((sum, note) => sum + note.bytes, 0)
+    const coreWords = matchedNotes.reduce((sum, note) => sum + note.coreWords, 0)
     const untaggedActiveNotes = activeNotes.filter(note => note.touches.length === 0).length
     if (options.json) {
-      console.log(JSON.stringify({ mode, targetPaths, totalWords, untaggedActiveNotes, matchedNotes }, null, 2))
+      console.log(JSON.stringify({ mode, targetPaths, totalWords, totalBytes, coreWords, untaggedActiveNotes, matchedNotes }, null, 2))
     } else {
-      console.log(`verify-agent-notes (${mode}): ${matchedNotes.length} active note(s) matched (${totalWords} word(s))`)
+      console.log(`verify-agent-notes (${mode}, L2 candidates — read #decision / #alternatives-considered first; proposals are not active rules): ${matchedNotes.length} candidate(s) (core ${coreWords}w, full ${totalWords}w / ${totalBytes}B)`)
       if (targetPaths.length === 0) console.log('No working-tree changes relative to merge-base.')
       for (const note of matchedNotes) {
         const pending = note.pendingSupersessionBy ? ` [pendingSupersessionBy: ${note.pendingSupersessionBy}]` : ''
-        console.log(`  [${note.lifecycle}/${note.class}] ${note.path} — ${note.title} (${note.words} words; matched: ${note.matchedPaths.join(', ')})${pending}`)
+        const reason = note.lifecycle === 'rejected'
+          ? (/^Status:\s*rejected\s*(?:—|--|-)\s*(.*)$/u.exec(note.status)?.[1] ?? '')
+          : ''
+        const suffix = reason ? ` — reason: ${reason}` : ''
+        const previewPaths = note.matchedPaths.length > 3
+          ? `${note.matchedPaths.slice(0, 3).join(', ')} (+${note.matchedPaths.length - 3} more)`
+          : note.matchedPaths.join(', ')
+        const coreMeta = note.coreStartLine !== null
+          ? `core L${note.coreStartLine}-L${note.coreEndLine} ${note.coreWords}w, `
+          : ''
+        console.log(`  [${note.lifecycle}/${note.class} | ${AUTHORITY_TAG[note.lifecycle]}] ${note.path} — ${note.title}${suffix} (${coreMeta}full ${note.words}w / ${note.bytes}B; via ${note.matchedTouches.join(', ')}; matched: ${previewPaths})${pending}`)
       }
       if (untaggedActiveNotes > 0) {
         console.log(`note: ${untaggedActiveNotes} active note(s) lack Touches:; also search untagged decisions with rg -l -i "<term>" .agents/notes/{implemented,rejected,proposed} | xargs head -n 3`)

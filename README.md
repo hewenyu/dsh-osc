@@ -198,7 +198,7 @@ node "$S/ratchet-baseline.mjs" --root . --help
 
 按自身规则维护（[AGENTS.md](AGENTS.md)、[.agents/notes/](.agents/notes/README.md)）：
 
-- **197 项并行正/反向对照、契约一致性与隔离测试**（Node 24 CI）
+- **200 项并行正/反向对照、契约一致性与隔离测试**（Node 24 CI）
 - **Claude Code / Codex / Antigravity 三方对抗评审通过**
 
 ---

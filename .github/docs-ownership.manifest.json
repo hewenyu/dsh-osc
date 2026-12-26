@@ -9,6 +9,7 @@
       "id": "sustainable-engineering-skill",
       "maxContextWords": 3600,
       "paths": ["skills/sustainable-engineering/**"],
+      "exclude": ["skills/sustainable-engineering/scripts/*.mjs"],
       "docs": [
         "skills/sustainable-engineering/SKILL.md",
         "README.md#2-四个正交-skill-分工",
@@ -18,13 +19,35 @@
         ".claude-plugin/marketplace.json"
       ],
       "read": [
-        ".agents/notes/implemented/architecture/2026-11-23-standalone-zero-dependency-scripts.md",
-        ".agents/notes/implemented/architecture/2026-12-26-programmatic-context-projection-and-stale-memory-eviction.md"
+        ".agents/notes/implemented/architecture/2026-11-28-independent-core-and-doc-stewardship-skills.md#decision",
+        ".agents/notes/implemented/architecture/2026-11-28-independent-core-and-doc-stewardship-skills.md#alternatives-considered",
+        ".agents/notes/implemented/architecture/2026-12-26-programmatic-context-projection-and-stale-memory-eviction.md#decision",
+        ".agents/notes/implemented/architecture/2026-12-26-programmatic-context-projection-and-stale-memory-eviction.md#alternatives-considered"
+      ]
+    },
+    {
+      "id": "sustainable-engineering-scripts",
+      "maxContextWords": 3600,
+      "paths": ["skills/sustainable-engineering/scripts/*.mjs"],
+      "docs": [
+        "skills/sustainable-engineering/SKILL.md",
+        "README.md#-它不只是-prompt开箱即用的机械门禁",
+        "README.en.md#-not-just-prompts-zero-dependency-checks"
+      ],
+      "coupled": [
+        ".claude-plugin/marketplace.json"
+      ],
+      "read": [
+        ".agents/notes/implemented/architecture/2026-11-23-standalone-zero-dependency-scripts.md#decision",
+        ".agents/notes/implemented/architecture/2026-11-23-standalone-zero-dependency-scripts.md#alternatives-considered",
+        ".agents/notes/implemented/architecture/2026-12-26-programmatic-context-projection-and-stale-memory-eviction.md#decision",
+        ".agents/notes/implemented/architecture/2026-12-26-programmatic-context-projection-and-stale-memory-eviction.md#alternatives-considered"
       ]
     },
     {
       "id": "doc-stewardship-skill",
       "paths": ["skills/doc-stewardship/**"],
+      "exclude": ["skills/doc-stewardship/scripts/*.mjs"],
       "docs": [
         "skills/doc-stewardship/SKILL.md",
         "README.md#2-四个正交-skill-分工",
@@ -34,13 +57,34 @@
         ".claude-plugin/marketplace.json"
       ],
       "read": [
-        ".agents/notes/implemented/architecture/2026-11-28-independent-core-and-doc-stewardship-skills.md",
-        ".agents/notes/implemented/process/2026-11-28-advisory-docs-context-routing.md"
+        ".agents/notes/implemented/architecture/2026-11-28-independent-core-and-doc-stewardship-skills.md#decision",
+        ".agents/notes/implemented/architecture/2026-11-28-independent-core-and-doc-stewardship-skills.md#alternatives-considered",
+        ".agents/notes/implemented/process/2026-11-28-advisory-docs-context-routing.md#decision",
+        ".agents/notes/implemented/process/2026-11-28-advisory-docs-context-routing.md#alternatives-considered"
+      ]
+    },
+    {
+      "id": "doc-stewardship-scripts",
+      "paths": ["skills/doc-stewardship/scripts/*.mjs"],
+      "docs": [
+        "skills/doc-stewardship/SKILL.md",
+        "README.md#-它不只是-prompt开箱即用的机械门禁",
+        "README.en.md#-not-just-prompts-zero-dependency-checks"
+      ],
+      "coupled": [
+        ".claude-plugin/marketplace.json"
+      ],
+      "read": [
+        ".agents/notes/implemented/architecture/2026-11-28-independent-core-and-doc-stewardship-skills.md#decision",
+        ".agents/notes/implemented/architecture/2026-11-28-independent-core-and-doc-stewardship-skills.md#alternatives-considered",
+        ".agents/notes/implemented/process/2026-11-28-advisory-docs-context-routing.md#decision",
+        ".agents/notes/implemented/process/2026-11-28-advisory-docs-context-routing.md#alternatives-considered"
       ]
     },
     {
       "id": "unslop-skill",
       "paths": ["skills/unslop/**"],
+      "exclude": ["skills/unslop/scripts/*.mjs"],
       "docs": [
         "skills/unslop/SKILL.md",
         "README.md#2-四个正交-skill-分工",
@@ -50,13 +94,34 @@
         ".claude-plugin/marketplace.json"
       ],
       "read": [
-        ".agents/notes/implemented/architecture/2026-12-02-unslop-and-adversarial-review-skills.md",
-        ".agents/notes/implemented/architecture/2026-12-21-plain-language-in-existing-skills.md"
+        ".agents/notes/implemented/architecture/2026-12-02-unslop-and-adversarial-review-skills.md#decision",
+        ".agents/notes/implemented/architecture/2026-12-02-unslop-and-adversarial-review-skills.md#alternatives-considered",
+        ".agents/notes/implemented/architecture/2026-12-21-plain-language-in-existing-skills.md#decision",
+        ".agents/notes/implemented/architecture/2026-12-21-plain-language-in-existing-skills.md#alternatives-considered"
+      ]
+    },
+    {
+      "id": "unslop-scripts",
+      "paths": ["skills/unslop/scripts/*.mjs"],
+      "docs": [
+        "skills/unslop/SKILL.md",
+        "README.md#-它不只是-prompt开箱即用的机械门禁",
+        "README.en.md#-not-just-prompts-zero-dependency-checks"
+      ],
+      "coupled": [
+        ".claude-plugin/marketplace.json"
+      ],
+      "read": [
+        ".agents/notes/implemented/architecture/2026-12-02-unslop-and-adversarial-review-skills.md#decision",
+        ".agents/notes/implemented/architecture/2026-12-02-unslop-and-adversarial-review-skills.md#alternatives-considered",
+        ".agents/notes/implemented/architecture/2026-12-25-code-first-verification-gates.md#decision",
+        ".agents/notes/implemented/architecture/2026-12-25-code-first-verification-gates.md#alternatives-considered"
       ]
     },
     {
       "id": "adversarial-review-skill",
       "paths": ["skills/adversarial-review/**"],
+      "exclude": ["skills/adversarial-review/scripts/*.mjs"],
       "docs": [
         "skills/adversarial-review/SKILL.md",
         "README.md#2-四个正交-skill-分工",
@@ -66,8 +131,28 @@
         ".claude-plugin/marketplace.json"
       ],
       "read": [
-        ".agents/notes/implemented/architecture/2026-12-02-unslop-and-adversarial-review-skills.md",
-        ".agents/notes/implemented/architecture/2026-12-25-code-first-verification-gates.md"
+        ".agents/notes/implemented/architecture/2026-12-02-unslop-and-adversarial-review-skills.md#decision",
+        ".agents/notes/implemented/architecture/2026-12-02-unslop-and-adversarial-review-skills.md#alternatives-considered",
+        ".agents/notes/implemented/architecture/2026-12-25-code-first-verification-gates.md#decision",
+        ".agents/notes/implemented/architecture/2026-12-25-code-first-verification-gates.md#alternatives-considered"
+      ]
+    },
+    {
+      "id": "adversarial-review-scripts",
+      "paths": ["skills/adversarial-review/scripts/*.mjs"],
+      "docs": [
+        "skills/adversarial-review/SKILL.md",
+        "README.md#-它不只是-prompt开箱即用的机械门禁",
+        "README.en.md#-not-just-prompts-zero-dependency-checks"
+      ],
+      "coupled": [
+        ".claude-plugin/marketplace.json"
+      ],
+      "read": [
+        ".agents/notes/implemented/architecture/2026-12-02-unslop-and-adversarial-review-skills.md#decision",
+        ".agents/notes/implemented/architecture/2026-12-02-unslop-and-adversarial-review-skills.md#alternatives-considered",
+        ".agents/notes/implemented/architecture/2026-12-25-code-first-verification-gates.md#decision",
+        ".agents/notes/implemented/architecture/2026-12-25-code-first-verification-gates.md#alternatives-considered"
       ]
     },
     {

@@ -169,11 +169,17 @@ describe('docs-context (doc-stewardship)', () => {
       assert.equal(removedJson.code, 0, removedJson.err)
       const data = JSON.parse(removedJson.out)
       const ctxPaths = data.declaredContext.map(item => item.path)
-      assert.ok(ctxPaths.includes('legacy-docs/AGENTS.md'))
-      assert.ok(ctxPaths.includes('legacy-notes/AGENTS.md'))
-      assert.ok(ctxPaths.includes('legacy-docs/api.md'))
-      assert.ok(ctxPaths.includes('legacy-notes/why.md'))
+      const candPaths = data.historicalCandidates.map(item => item.path)
+      assert.ok(ctxPaths.includes('AGENTS.md'))
+      assert.ok(ctxPaths.includes('src/AGENTS.md'))
       assert.ok(ctxPaths.includes('role/guide.md'))
+      assert.ok(!ctxPaths.includes('legacy-docs/api.md'))
+      assert.ok(!ctxPaths.includes('legacy-notes/why.md'))
+      assert.ok(candPaths.includes('legacy-docs/AGENTS.md'))
+      assert.ok(candPaths.includes('legacy-notes/AGENTS.md'))
+      assert.ok(candPaths.includes('legacy-docs/api.md'))
+      assert.ok(candPaths.includes('legacy-notes/why.md'))
+      assert.ok(data.candidateWords > 0)
 
       unlinkSync(join(dir, 'legacy-docs/api.md'))
       const deletedBaseDoc = runSteward('docs-context.mjs', ['--base', 'HEAD', '--json'], dir)
@@ -441,6 +447,118 @@ describe('docs-context (doc-stewardship)', () => {
       const baseAdvisory = runSteward('docs-context.mjs', ['--base', 'HEAD', '--json'], dir)
       assert.equal(baseAdvisory.code, 0, baseAdvisory.err)
       assert.ok(JSON.parse(baseAdvisory.out).warnings.some(w => /exceeds budget 10/u.test(w)))
+    })
+
+    it('rejects inline-code pseudo-headings, tracks sectionTouched vs fileTouched, guards dense JSON, blocks archived pins, and skips skill template AGENTS.md', (t) => {
+      const dir = sandbox(t)
+      write(dir, 'AGENTS.md', '# Root\n')
+      write(dir, 'skills/demo/templates/AGENTS.md', '# Starter template <Project name>\n')
+      write(dir, 'skills/demo/templates/agent-note.md', '# Template note\n')
+      write(dir, 'src/mod.ts', 'export const ok = true\n')
+      write(dir, 'data/compact.json', JSON.stringify({ items: Array.from({ length: 220 }, (_, i) => `entry-${i}`) }))
+      write(dir, 'docs/spec.md', [
+        '# Spec',
+        '',
+        '`## Fake Heading`',
+        '',
+        '```md',
+        '## Fenced Heading',
+        '```',
+        '',
+        '## Real `--flag` Section',
+        '',
+        'owned section body',
+        '',
+        '## Other Section',
+        '',
+        'unrelated body',
+        '',
+      ].join('\n'))
+      write(dir, '.agents/notes/archived/process/2026-01-01-old.md', [
+        '# Agent Note: Old',
+        '',
+        'Status: implemented',
+        'Archived: 2026-01-02',
+        '',
+        '## Problem',
+        '',
+        'Old problem.',
+        '',
+        '## Decision',
+        '',
+        'Old decision.',
+        '',
+        '## Alternatives considered',
+        '',
+        '- **None.** Old.',
+        '',
+        '## Consequences',
+        '',
+        'Old consequence.',
+        '',
+      ].join('\n'))
+
+      write(dir, DEFAULT_MANIFEST, JSON.stringify({
+        version: 1,
+        owners: [{ id: 'fake', paths: ['src/**'], docs: ['docs/spec.md#fake-heading'] }],
+      }))
+      const fakeAnchor = runSteward('docs-context.mjs', ['--check'], dir)
+      assert.equal(fakeAnchor.code, 1)
+      assert.match(fakeAnchor.err, /missing anchor "#fake-heading"/u)
+
+      write(dir, DEFAULT_MANIFEST, JSON.stringify({
+        version: 1,
+        owners: [{ id: 'arch', paths: ['src/**'], docs: ['docs/spec.md#real---flag-section'], read: ['.agents/notes/archived/process/2026-01-01-old.md'] }],
+      }))
+      const archivedCheck = runSteward('docs-context.mjs', ['--check'], dir)
+      assert.equal(archivedCheck.code, 1)
+      assert.match(archivedCheck.err, /archived note.*cannot be pinned/u)
+      const archivedCtx = runSteward('docs-context.mjs', ['--context', 'src/mod.ts', '--json'], dir)
+      assert.equal(archivedCtx.code, 0, archivedCtx.err)
+      assert.ok(JSON.parse(archivedCtx.out).warnings.some(w => /archived note/u.test(w)))
+
+      write(dir, DEFAULT_MANIFEST, JSON.stringify({
+        version: 1,
+        maxContextWords: 200,
+        owners: [{ id: 'dense', paths: ['data/**'], docs: ['docs/spec.md#real---flag-section'], coupled: ['data/compact.json'] }],
+      }))
+      const denseCheck = runSteward('docs-context.mjs', ['--check'], dir)
+      assert.equal(denseCheck.code, 1)
+      assert.match(denseCheck.err, /effective word\(s\)/u)
+      const denseCtx = runSteward('docs-context.mjs', ['--context', 'data/compact.json', '--json'], dir)
+      assert.equal(denseCtx.code, 1)
+      const denseData = JSON.parse(denseCtx.out)
+      assert.ok(denseData.totalWords < 50)
+      assert.ok(denseData.totalBytes > 2000)
+      assert.ok(denseData.effectiveWords > 200)
+      assert.ok(denseData.warnings.some(w => /dense non-whitespace content/u.test(w) && /not exact token counts/u.test(w)))
+
+      write(dir, DEFAULT_MANIFEST, JSON.stringify({
+        version: 1,
+        owners: [{ id: 'spec', paths: ['src/**'], docs: ['docs/spec.md#real---flag-section'] }],
+      }))
+      const skipTpl = runSteward('docs-context.mjs', ['--context', 'skills/demo/templates/agent-note.md', '--json'], dir)
+      assert.equal(skipTpl.code, 0, skipTpl.err)
+      assert.ok(!JSON.parse(skipTpl.out).readList.some(item => item.path === 'skills/demo/templates/AGENTS.md'))
+
+      git(dir, 'init', '-q')
+      commitAll(dir, 'seed')
+      write(dir, 'src/mod.ts', 'export const ok = false\n')
+      write(dir, 'docs/spec.md', readFileSync(join(dir, 'docs/spec.md'), 'utf8').replace('unrelated body', 'unrelated body updated'))
+      const outsideDiff = runSteward('docs-context.mjs', ['--base', 'HEAD', '--json'], dir)
+      assert.equal(outsideDiff.code, 0, outsideDiff.err)
+      const outsideCandidate = JSON.parse(outsideDiff.out).affectedOwners[0].reviewCandidates[0]
+      assert.equal(outsideCandidate.fileTouched, true)
+      assert.equal(outsideCandidate.sectionTouched, false)
+      assert.equal(outsideCandidate.touched, false)
+
+      write(dir, 'docs/spec.md', readFileSync(join(dir, 'docs/spec.md'), 'utf8').replace('owned section body', 'owned section body updated'))
+      const insideDiff = runSteward('docs-context.mjs', ['--base', 'HEAD', '--json'], dir)
+      assert.equal(insideDiff.code, 0, insideDiff.err)
+      const insideCandidate = JSON.parse(insideDiff.out).affectedOwners[0].reviewCandidates[0]
+      assert.equal(insideCandidate.fileTouched, true)
+      assert.equal(insideCandidate.sectionTouched, true)
+      assert.equal(insideCandidate.touched, true)
     })
   })
 })

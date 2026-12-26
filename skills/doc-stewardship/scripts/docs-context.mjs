@@ -28,6 +28,9 @@ const TOP_KEYS = new Set(['version', 'roles', 'owners', 'maxContextWords'])
 const OWNER_KEYS = new Set(['id', 'paths', 'exclude', 'docs', 'read', 'coupled', 'maxContextWords', 'allowEmpty'])
 const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/gu
 const CJK_PUNCTUATION_ONLY = /^[\u3000-\u303f\uff00-\uff65]+$/u
+const DENSE_TOKEN_CHARS = 200
+const DENSE_BYTES_PER_WORD = 20
+const SKILL_TEMPLATE_AGENTS = /(?:^|\/)skills\/[^/]+\/templates\/AGENTS\.md$/u
 const FENCE = /^\s{0,3}(`{3,}|~{3,})/u
 const LIST_ITEM = /^\s{0,3}(?:[-*+]|\d{1,9}[.)])(?:\s|$)/u
 
@@ -41,11 +44,11 @@ Modes (choose exactly one):
   --context <repo-path>...   Print the declared minimum reading list and word budget for one or
                              more repo-relative paths (paths need not exist yet). Repeatable.
   --base <git-ref>           Compare merge-base(<git-ref>, HEAD) with the working tree (staged,
-                             unstaged, untracked) using both base and current manifests, listing
-                             declared minimum context, coupled files, and review candidates.
-  --check                    Validate manifests, confirm declared files/anchors exist, enforce
-                             per-owner budgets, and fail (exit 2) if an owner matches zero files
-                             unless "allowEmpty": true.
+                             unstaged, untracked) using both base and current manifests, separating
+                             current declared context from base-only historical candidates.
+  --check                    Validate manifests, confirm declared files/anchors exist, reject
+                             pinned archived notes, enforce per-owner budgets, and fail (exit 2)
+                             if an owner matches zero files unless "allowEmpty": true.
 
 Options:
   --root <dir>               Repository root (default: cwd).
@@ -53,8 +56,9 @@ Options:
                              ${DEFAULT_MANIFEST}). Fragment paths stay relative to --root.
   --role <name>              Add role-specific reads from the manifest (additive only; never
                              removes mandatory AGENTS.md or owner docs).
-  --max-context-words <n>    Override working-set word budget (CJK-aware). Exits 1 when exceeded
-                             in --context, --check, or --base.
+  --max-context-words <n>    Override working-set word budget (CJK-aware deterministic size proxy
+                             with dense-file byte guards, not an exact LLM token count). Exits 1
+                             when exceeded in --context, --check, or --base.
   --json                     Emit machine-readable JSON.
   --version                  Print the version.
   -h, --help                 Show this help.
@@ -71,13 +75,13 @@ Manifest v1 format (keys starting with "//" or "$" are ignored as comments):
         "exclude": ["**/*_test.go"],
         "docs": ["docs/cli.md#flags"],
         "coupled": ["packages/cli/src/schema.ts"],
-        "read": [".agents/notes/implemented/architecture/2026-11-20-cli-errors.md"]
+        "read": [".agents/notes/implemented/architecture/2026-11-20-cli-errors.md#decision"]
       }
     ]
   }
 
-Exit codes: 0 valid report/check (including advisory findings), 1 missing declared target/anchor
-or exceeded budget, 2 usage, schema, unknown role, empty owner scope, or Git/environment error.`
+Exit codes: 0 valid report/check (including advisory findings), 1 missing declared target/anchor,
+pinned archived note, or exceeded budget, 2 usage, schema, unknown role, empty owner scope, or Git/environment error.`
 
 class UsageError extends Error {}
 
@@ -87,6 +91,22 @@ function countWords(text) {
     .split(/\s+/u)
     .filter(token => token.length > 0 && !CJK_PUNCTUATION_ONLY.test(token))
     .length
+}
+
+function measureTextCost(text) {
+  const bytes = Buffer.byteLength(text, 'utf8')
+  const tokens = text
+    .replace(CJK, ' x ')
+    .split(/\s+/u)
+    .filter(token => token.length > 0 && !CJK_PUNCTUATION_ONLY.test(token))
+  const words = tokens.length
+  let tokenAdjusted = 0
+  for (const token of tokens) {
+    tokenAdjusted += token.length > DENSE_TOKEN_CHARS ? Math.ceil(token.length / 6) : 1
+  }
+  const byteFloor = bytes > Math.max(1, words) * DENSE_BYTES_PER_WORD ? Math.ceil(bytes / 6) : words
+  const effectiveWords = Math.max(words, tokenAdjusted, byteFloor)
+  return { words, bytes, effectiveWords, dense: effectiveWords > words }
 }
 
 function parsePositiveInt(value, flag) {
@@ -508,7 +528,7 @@ function isRegularFile(root, relPath) {
   }
 }
 
-function visibleMarkdown(text) {
+function visibleMarkdown(text, { keepCodeText = false } = {}) {
   const lines = text.split(/\r?\n/u)
   let frontMatterEnd = 0
   if (lines[0] === '---') {
@@ -578,7 +598,9 @@ function visibleMarkdown(text) {
       previousBlank = false
     }
   })
-  return out.join('\n').replace(/(`+)([^`\n][\s\S]*?)\1/gu, '$2')
+  const joined = out.join('\n')
+  if (keepCodeText) return joined.replace(/(`+)([^`\n][\s\S]*?)\1/gu, '$2')
+  return joined.replace(/(`+)[^`\n][\s\S]*?\1/gu, match => match.replace(/[^\n]/gu, ' '))
 }
 
 function slug(heading) {
@@ -597,14 +619,14 @@ function inspectFile(root, relFile) {
   const abs = resolve(root, relFile)
   if (fileInfoCache.has(abs)) return fileInfoCache.get(abs)
   if (!isRegularFile(root, relFile)) {
-    const missing = { exists: false, rawLines: [], totalLines: 0, totalWords: 0, sections: new Map() }
+    const missing = { exists: false, rawLines: [], totalLines: 0, totalWords: 0, totalBytes: 0, totalEffectiveWords: 0, totalDense: false, sections: new Map() }
     fileInfoCache.set(abs, missing)
     return missing
   }
   const text = readFileSync(abs, 'utf8')
   const rawLines = text.split(/\r?\n/u)
   const totalLines = rawLines.length
-  const totalWords = countWords(text)
+  const fullCost = measureTextCost(text)
   const sections = new Map()
   if (/\.md$/iu.test(relFile)) {
     const occurrences = new Map()
@@ -619,21 +641,25 @@ function inspectFile(root, relFile) {
       occurrences.set(id, 0)
       headings.push({ id, level, startLine })
     }
-    const visLines = visibleMarkdown(text).split('\n')
+    const noCodeLines = visibleMarkdown(text, { keepCodeText: false }).split('\n')
+    const keepCodeLines = visibleMarkdown(text, { keepCodeText: true }).split('\n')
     const isParagraph = line => line.trim() !== '' && !/^\s{0,3}(?:#{1,6}(?:\s|$)|>|\||(?:=+|-+)\s*$)/u.test(line) && !LIST_ITEM.test(line)
-    visLines.forEach((line, index) => {
+    noCodeLines.forEach((line, index) => {
       const atx = /^\s{0,3}(#{1,6})\s+(.*?)(?:\s+#+)?\s*$/u.exec(line)
-      if (atx) registerHeading(atx[2], atx[1].length, index + 1)
-      else if (/^\s{0,3}(?:=+|-+)\s*$/u.test(line) && index > 0 && isParagraph(visLines[index - 1])) {
+      if (atx) {
+        const titleMatch = /^\s{0,3}(#{1,6})\s+(.*?)(?:\s+#+)?\s*$/u.exec(keepCodeLines[index] ?? '')
+        registerHeading(titleMatch ? titleMatch[2] : atx[2], atx[1].length, index + 1)
+      } else if (/^\s{0,3}(?:=+|-+)\s*$/u.test(line) && index > 0 && isParagraph(noCodeLines[index - 1])) {
         let start = index - 1
-        while (start > 0 && isParagraph(visLines[start - 1])) start--
+        while (start > 0 && isParagraph(noCodeLines[start - 1])) start--
         const level = line.trim().startsWith('=') ? 1 : 2
-        registerHeading(visLines.slice(start, index).map(item => item.trim()).join(' '), level, start + 1)
+        registerHeading(keepCodeLines.slice(start, index).map(item => item.trim()).join(' '), level, start + 1)
       }
       for (const match of line.matchAll(/<a\s+[^>]*(?:id|name)=["']([^"']+)["']/giu)) {
         const anchorId = match[1].toLowerCase()
         if (!sections.has(anchorId)) {
-          sections.set(anchorId, { startLine: index + 1, endLine: totalLines, words: countWords(rawLines.slice(index).join('\n')) })
+          const secCost = measureTextCost(rawLines.slice(index).join('\n'))
+          sections.set(anchorId, { startLine: index + 1, endLine: totalLines, ...secCost })
         }
       }
     })
@@ -646,11 +672,20 @@ function inspectFile(root, relFile) {
           break
         }
       }
-      const words = countWords(rawLines.slice(current.startLine - 1, endLine).join('\n'))
-      sections.set(current.id, { startLine: current.startLine, endLine, words })
+      const secCost = measureTextCost(rawLines.slice(current.startLine - 1, endLine).join('\n'))
+      sections.set(current.id, { startLine: current.startLine, endLine, ...secCost })
     }
   }
-  const info = { exists: true, rawLines, totalLines, totalWords, sections }
+  const info = {
+    exists: true,
+    rawLines,
+    totalLines,
+    totalWords: fullCost.words,
+    totalBytes: fullCost.bytes,
+    totalEffectiveWords: fullCost.effectiveWords,
+    totalDense: fullCost.dense,
+    sections,
+  }
   fileInfoCache.set(abs, info)
   return info
 }
@@ -658,14 +693,20 @@ function inspectFile(root, relFile) {
 function measureTarget(root, target) {
   const { file, anchor } = splitTarget(target)
   const info = inspectFile(root, file)
-  if (!info.exists) return { file, anchor, exists: false, anchorExists: false, words: 0, startLine: null, endLine: null }
-  if (anchor === null) return { file, anchor: null, exists: true, anchorExists: true, words: info.totalWords, startLine: 1, endLine: info.totalLines }
+  if (!info.exists) {
+    return { file, anchor, exists: false, anchorExists: false, words: 0, bytes: 0, effectiveWords: 0, dense: false, startLine: null, endLine: null }
+  }
+  if (anchor === null) {
+    return { file, anchor: null, exists: true, anchorExists: true, words: info.totalWords, bytes: info.totalBytes, effectiveWords: info.totalEffectiveWords, dense: info.totalDense, startLine: 1, endLine: info.totalLines }
+  }
   const sec = info.sections.get(anchor)
-  if (!sec) return { file, anchor, exists: true, anchorExists: false, words: 0, startLine: null, endLine: null }
-  return { file, anchor, exists: true, anchorExists: true, words: sec.words, startLine: sec.startLine, endLine: sec.endLine }
+  if (!sec) {
+    return { file, anchor, exists: true, anchorExists: false, words: 0, bytes: 0, effectiveWords: 0, dense: false, startLine: null, endLine: null }
+  }
+  return { file, anchor, exists: true, anchorExists: true, words: sec.words, bytes: sec.bytes, effectiveWords: sec.effectiveWords, dense: sec.dense, startLine: sec.startLine, endLine: sec.endLine }
 }
 
-function computeTotalWords(root, readList) {
+function computeWorkingSetTotals(root, readList) {
   const intervalsByFile = new Map()
   for (const item of readList) {
     if (item.startLine === null || item.endLine === null) continue
@@ -674,7 +715,10 @@ function computeTotalWords(root, readList) {
     list.push([item.startLine, item.endLine])
     intervalsByFile.set(file, list)
   }
-  let total = 0
+  let totalWords = 0
+  let totalBytes = 0
+  let effectiveWords = 0
+  const denseFiles = []
   for (const [file, intervals] of intervalsByFile) {
     const info = inspectFile(root, file)
     if (!info.exists) continue
@@ -687,12 +731,31 @@ function computeTotalWords(root, readList) {
         merged[merged.length - 1][1] = end
       }
     }
+    let fileDense = false
     for (const [start, end] of merged) {
-      if (start === 1 && end === info.totalLines) total += info.totalWords
-      else total += countWords(info.rawLines.slice(start - 1, end).join('\n'))
+      const cost = (start === 1 && end === info.totalLines)
+        ? { words: info.totalWords, bytes: info.totalBytes, effectiveWords: info.totalEffectiveWords, dense: info.totalDense }
+        : measureTextCost(info.rawLines.slice(start - 1, end).join('\n'))
+      totalWords += cost.words
+      totalBytes += cost.bytes
+      effectiveWords += cost.effectiveWords
+      if (cost.dense) fileDense = true
     }
+    if (fileDense) denseFiles.push(file)
   }
-  return total
+  denseFiles.sort()
+  return { totalWords, totalBytes, effectiveWords, denseFiles }
+}
+
+function isArchivedNote(root, relFile) {
+  if (/(?:^|\/)\.agents\/notes\/archived\//u.test(relFile)) return true
+  if (!/(?:^|\/)\.agents\/notes\/.+\.md$/iu.test(relFile) || !isRegularFile(root, relFile)) return false
+  try {
+    const head = readFileSync(resolve(root, relFile), 'utf8').split(/\r?\n/u, 6)
+    return /^Status:\s*archived\b/iu.test(head[2] ?? '') || /^Archived:\s*\d{4}-\d{2}-\d{2}$/u.test(head[3] ?? '')
+  } catch {
+    return false
+  }
 }
 
 function findMissingTargets(root, merged) {
@@ -716,6 +779,26 @@ function findMissingTargets(root, merged) {
   return missing
 }
 
+function findArchivedTargets(root, merged) {
+  const archived = []
+  const check = (ctx, target) => {
+    const { file } = splitTarget(target)
+    if (isArchivedNote(root, file)) {
+      archived.push(`${ctx}: archived note "${target}" cannot be pinned as active context; remove it or pin the superseding implemented/ note`)
+    }
+  }
+  for (const owner of merged.owners) {
+    const ctx = `${owner.manifest} (${owner.id})`
+    for (const doc of owner.docs) check(ctx, doc)
+    for (const item of owner.read) check(ctx, item)
+    for (const item of owner.coupled) check(ctx, item)
+  }
+  for (const [role, files] of merged.roles) {
+    for (const file of files) check(`roles.${role}`, file)
+  }
+  return archived
+}
+
 function ownerMatches(owner, path) {
   return owner.pathRegexes.some(re => re.test(path)) && !owner.excludeRegexes.some(re => re.test(path))
 }
@@ -723,7 +806,7 @@ function ownerMatches(owner, path) {
 function ancestorAgents(root, paths) {
   const found = new Map()
   const addIfExists = (agentsPath, reason) => {
-    if (!isRegularFile(root, agentsPath)) return
+    if (SKILL_TEMPLATE_AGENTS.test(agentsPath) || !isRegularFile(root, agentsPath)) return
     const reasons = found.get(agentsPath) ?? new Set()
     reasons.add(reason)
     found.set(agentsPath, reasons)
@@ -732,7 +815,9 @@ function ancestorAgents(root, paths) {
   for (const path of paths) {
     let dir = dirname(path)
     while (dir !== '.' && dir !== '' && dir !== '/') {
-      addIfExists(`${dir}/AGENTS.md`, `ancestor of ${path}`)
+      const candidate = `${dir}/AGENTS.md`
+      const reason = candidate === path ? 'subtree standing instructions' : `ancestor of ${path}`
+      addIfExists(candidate, reason)
       const parent = dirname(dir)
       if (parent === dir) break
       dir = parent
@@ -765,10 +850,16 @@ function buildReadingList(root, { inputPaths, ownerDocs, ownerCoupled = new Map(
       return
     }
     const measured = measureTarget(root, path)
+    if (isArchivedNote(root, measured.file)) {
+      warnings.push(`pinned target "${path}" is an archived note (frozen history, not active authority)`)
+    }
     seen.set(path, {
       path,
       category,
       words: measured.words,
+      bytes: measured.bytes,
+      effectiveWords: measured.effectiveWords,
+      dense: measured.dense,
       startLine: measured.startLine,
       endLine: measured.endLine,
       reasons: new Set(reasons),
@@ -792,12 +883,18 @@ function buildReadingList(root, { inputPaths, ownerDocs, ownerCoupled = new Map(
     path: item.path,
     category: item.category,
     words: item.words,
+    bytes: item.bytes,
+    effectiveWords: item.effectiveWords,
+    dense: item.dense,
     startLine: item.startLine,
     endLine: item.endLine,
     reasons: [...item.reasons].sort(),
   }))
-  const totalWords = computeTotalWords(root, readList)
-  return { warnings, readList, totalWords }
+  const { totalWords, totalBytes, effectiveWords, denseFiles } = computeWorkingSetTotals(root, readList)
+  if (denseFiles.length > 0) {
+    warnings.push(`dense non-whitespace content in ${denseFiles.join(', ')} (${totalWords} raw word(s), ${totalBytes} B; budgeted as ${effectiveWords} effective word(s) — word budgets are size proxies, not exact token counts)`)
+  }
+  return { warnings, readList, totalWords, totalBytes, effectiveWords, denseFiles }
 }
 
 function resolveContextBudget(cliMaxWords, mergedMaxWords, owners) {
@@ -855,9 +952,9 @@ function computeDeclaredContext(root, merged, inputPaths, roleName, cliMaxWords)
       roleEntries.set(file, new Set([`role:${roleName}`]))
     }
   }
-  const { warnings, readList, totalWords } = buildReadingList(root, { inputPaths, ownerDocs, ownerCoupled, roleEntries, ownerReads })
+  const { warnings, readList, totalWords, totalBytes, effectiveWords } = buildReadingList(root, { inputPaths, ownerDocs, ownerCoupled, roleEntries, ownerReads })
   const maxContextWords = resolveContextBudget(cliMaxWords, merged.maxContextWords, orderedOwners)
-  const overBudget = maxContextWords !== null && totalWords > maxContextWords
+  const overBudget = maxContextWords !== null && effectiveWords > maxContextWords
 
   return {
     scope: 'declared-minimum-context',
@@ -867,6 +964,8 @@ function computeDeclaredContext(root, merged, inputPaths, roleName, cliMaxWords)
     matchedOwners: orderedOwners.map(o => ({ id: o.id, matchedPaths: [...new Set(matchedOwners.get(o.id))].sort() })),
     unmappedPaths: [...new Set(unmappedPaths)].sort(),
     totalWords,
+    totalBytes,
+    effectiveWords,
     maxContextWords,
     overBudget,
     warnings,
@@ -905,10 +1004,14 @@ function collectWorkingTreeChanges(root, ref) {
     }
   }
   const untracked = git(root, ['ls-files', '--others', '--exclude-standard', '-z']).split('\0')
+  const untrackedPaths = new Set()
   for (const path of untracked) {
-    if (path) changed.add(path)
+    if (path) {
+      changed.add(path)
+      untrackedPaths.add(path)
+    }
   }
-  return { mergeBase, changedPaths: [...changed].sort(), deletedPaths: deleted }
+  return { mergeBase, changedPaths: [...changed].sort(), deletedPaths: deleted, untrackedPaths }
 }
 
 function ownerSignature(owner) {
@@ -922,8 +1025,9 @@ function ownerSignature(owner) {
   })
 }
 
-function runDiff(root, merged, baseMerged, baseRef, mergeBase, changedPaths, roleName, cliMaxWords) {
-  const roleEntries = new Map()
+function runDiff(root, merged, baseMerged, baseRef, mergeBase, changedPaths, roleName, cliMaxWords, deletedPaths = new Set(), untrackedPaths = new Set()) {
+  const currRoleEntries = new Map()
+  const baseOnlyRoles = new Map()
   if (roleName !== undefined) {
     const currFiles = merged.roles.get(roleName)
     const baseFiles = baseMerged?.roles.get(roleName)
@@ -934,23 +1038,53 @@ function runDiff(root, merged, baseMerged, baseRef, mergeBase, changedPaths, rol
     const currSet = new Set(currFiles ?? [])
     for (const target of [...new Set([...currSet, ...(baseFiles ?? [])])].sort()) {
       const { file } = splitTarget(target)
-      const reasons = roleEntries.get(target) ?? new Set()
-      if (currSet.has(target)) reasons.add(`role:${roleName}`)
-      else reasons.add(`role:${roleName} (${isRegularFile(root, file) ? 'base-only-exists' : 'base-only-missing'})`)
-      roleEntries.set(target, reasons)
+      if (currSet.has(target)) {
+        const reasons = currRoleEntries.get(target) ?? new Set()
+        reasons.add(`role:${roleName}`)
+        currRoleEntries.set(target, reasons)
+      } else {
+        const reasons = baseOnlyRoles.get(target) ?? new Set()
+        reasons.add(`role:${roleName} (${isRegularFile(root, file) ? 'base-only-exists' : 'base-only-missing'})`)
+        baseOnlyRoles.set(target, reasons)
+      }
     }
   }
 
   const changedSet = new Set(changedPaths)
-  const firstAdoption = baseMerged === null
+  const hunkCache = new Map()
+  const changedLineRangesForFile = (file) => {
+    if (!changedSet.has(file)) return []
+    if (untrackedPaths.has(file) || deletedPaths.has(file)) return [[1, Number.MAX_SAFE_INTEGER]]
+    if (hunkCache.has(file)) return hunkCache.get(file)
+    const diffText = git(root, ['diff', '--unified=0', '--no-ext-diff', mergeBase, '--', file])
+    const ranges = []
+    for (const match of diffText.matchAll(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/gmu)) {
+      const start = Number(match[1])
+      const count = match[2] === undefined ? 1 : Number(match[2])
+      if (count === 0) ranges.push([Math.max(1, start), Math.max(1, start)])
+      else ranges.push([start, start + count - 1])
+    }
+    hunkCache.set(file, ranges)
+    return ranges
+  }
 
+  const firstAdoption = baseMerged === null
   const allOwnerIds = new Set([...merged.ownerById.keys(), ...(baseMerged ? baseMerged.ownerById.keys() : [])])
   const mappingChanges = []
   const affectedOwners = []
   const mappedChanged = new Set()
-  const ownerDocs = new Map()
-  const ownerCoupled = new Map()
-  const ownerReads = new Map()
+  const currOwnerDocs = new Map()
+  const currOwnerCoupled = new Map()
+  const currOwnerReads = new Map()
+  const baseOnlyDocs = new Map()
+  const baseOnlyCoupled = new Map()
+  const baseOnlyReads = new Map()
+
+  const addReason = (map, key, reason) => {
+    const reasons = map.get(key) ?? new Set()
+    reasons.add(reason)
+    map.set(key, reasons)
+  }
 
   for (const id of [...allOwnerIds].sort()) {
     const curr = merged.ownerById.get(id) ?? null
@@ -976,13 +1110,26 @@ function runDiff(root, merged, baseMerged, baseRef, mergeBase, changedPaths, rol
     const prevDocs = new Set(prev?.docs ?? [])
     const allDocs = [...new Set([...currDocs, ...prevDocs])].sort()
     const docs = allDocs.map((doc) => {
-      const { file } = splitTarget(doc)
+      const { file, anchor } = splitTarget(doc)
       const inCurrent = currDocs.has(doc)
       const status = inCurrent ? 'current' : (isRegularFile(root, file) ? 'base-only-exists' : 'base-only-missing')
-      const reasons = ownerDocs.get(doc) ?? new Set()
-      reasons.add(inCurrent ? `owner:${id}` : `owner:${id} (${status})`)
-      ownerDocs.set(doc, reasons)
-      return { path: doc, touched: changedSet.has(file), status }
+      if (inCurrent) addReason(currOwnerDocs, doc, `owner:${id}`)
+      else addReason(baseOnlyDocs, doc, `owner:${id} (${status})`)
+      const fileTouched = changedSet.has(file)
+      let sectionTouched = fileTouched
+      if (anchor !== null) {
+        if (!fileTouched) {
+          sectionTouched = false
+        } else {
+          const measured = measureTarget(root, doc)
+          if (!measured.exists || !measured.anchorExists) sectionTouched = true
+          else {
+            const ranges = changedLineRangesForFile(file)
+            sectionTouched = ranges.some(([start, end]) => start <= measured.endLine && end >= measured.startLine)
+          }
+        }
+      }
+      return { path: doc, touched: sectionTouched, fileTouched, sectionTouched, status }
     })
 
     const currCoupled = new Set(curr?.coupled ?? [])
@@ -990,9 +1137,8 @@ function runDiff(root, merged, baseMerged, baseRef, mergeBase, changedPaths, rol
     const coupledFiles = [...new Set([...currCoupled, ...prevCoupled])].sort().map((item) => {
       const inCurrent = currCoupled.has(item)
       const status = inCurrent ? 'current' : (isRegularFile(root, item) ? 'base-only-exists' : 'base-only-missing')
-      const reasons = ownerCoupled.get(item) ?? new Set()
-      reasons.add(inCurrent ? `owner:${id} coupled` : `owner:${id} coupled (${status})`)
-      ownerCoupled.set(item, reasons)
+      if (inCurrent) addReason(currOwnerCoupled, item, `owner:${id} coupled`)
+      else addReason(baseOnlyCoupled, item, `owner:${id} coupled (${status})`)
       return { path: item, touched: changedSet.has(item), status }
     })
 
@@ -1003,9 +1149,8 @@ function runDiff(root, merged, baseMerged, baseRef, mergeBase, changedPaths, rol
       const { file } = splitTarget(item)
       const inCurrent = currReads.has(item)
       const status = inCurrent ? 'current' : (isRegularFile(root, file) ? 'base-only-exists' : 'base-only-missing')
-      const reasons = ownerReads.get(item) ?? new Set()
-      reasons.add(inCurrent ? `owner:${id} rationale` : `owner:${id} rationale (${status})`)
-      ownerReads.set(item, reasons)
+      if (inCurrent) addReason(currOwnerReads, item, `owner:${id} rationale`)
+      else addReason(baseOnlyReads, item, `owner:${id} rationale (${status})`)
     }
 
     affectedOwners.push({
@@ -1019,13 +1164,42 @@ function runDiff(root, merged, baseMerged, baseRef, mergeBase, changedPaths, rol
   }
 
   const unmappedPaths = changedPaths.filter(path => !mappedChanged.has(path))
-  const { warnings, readList, totalWords } = buildReadingList(root, { inputPaths: changedPaths, ownerDocs, ownerCoupled, roleEntries, ownerReads })
+  const declared = buildReadingList(root, {
+    inputPaths: changedPaths,
+    ownerDocs: currOwnerDocs,
+    ownerCoupled: currOwnerCoupled,
+    roleEntries: currRoleEntries,
+    ownerReads: currOwnerReads,
+  })
+  const hasBaseOnly = baseOnlyDocs.size > 0 || baseOnlyCoupled.size > 0 || baseOnlyRoles.size > 0 || baseOnlyReads.size > 0
+  let historicalCandidates = []
+  let candidateWords = 0
+  let candidateBytes = 0
+  if (hasBaseOnly) {
+    const currentPaths = new Set(declared.readList.map(item => item.path))
+    const baseList = buildReadingList(root, {
+      inputPaths: [],
+      ownerDocs: baseOnlyDocs,
+      ownerCoupled: baseOnlyCoupled,
+      roleEntries: baseOnlyRoles,
+      ownerReads: baseOnlyReads,
+    })
+    historicalCandidates = baseList.readList.filter(item => !currentPaths.has(item.path))
+    const candTotals = computeWorkingSetTotals(root, historicalCandidates)
+    candidateWords = candTotals.totalWords
+    candidateBytes = candTotals.totalBytes
+  }
+
   const matchedOwnerObjs = affectedOwners
     .map(o => merged.ownerById.get(o.id) ?? baseMerged?.ownerById.get(o.id))
     .filter(Boolean)
   const maxContextWords = resolveContextBudget(cliMaxWords, merged.maxContextWords, matchedOwnerObjs)
-  if (maxContextWords !== null && totalWords > maxContextWords) {
-    warnings.push(`declared context ${totalWords} word(s) exceeds budget ${maxContextWords}`)
+  const warnings = [...declared.warnings]
+  if (maxContextWords !== null && declared.effectiveWords > maxContextWords) {
+    const basis = declared.effectiveWords > declared.totalWords
+      ? `${declared.effectiveWords} effective word(s) (${declared.totalWords} raw, ${declared.totalBytes} B)`
+      : `${declared.totalWords} word(s)`
+    warnings.push(`declared context ${basis} exceeds budget ${maxContextWords}`)
   }
   return {
     mode: 'advisory-diff',
@@ -1039,25 +1213,32 @@ function runDiff(root, merged, baseMerged, baseRef, mergeBase, changedPaths, rol
     mappingChanges,
     affectedOwners,
     unmappedPaths,
-    totalWords,
+    totalWords: declared.totalWords,
+    totalBytes: declared.totalBytes,
+    effectiveWords: declared.effectiveWords,
     maxContextWords,
-    declaredContext: readList,
+    declaredContext: declared.readList,
+    historicalCandidates,
+    candidateWords,
+    candidateBytes,
     warnings,
   }
 }
 
-function appendReadList(lines, readList) {
+function appendReadList(lines, readList, header = 'Read list (declared minimum context):') {
   if (readList.length === 0) return
-  lines.push('Read list (declared minimum context):')
+  lines.push(header)
   for (const item of readList) {
-    const sliceMeta = item.startLine !== null ? `${item.words}w, L${item.startLine}-L${item.endLine}; ` : 'missing; '
+    const effective = item.effectiveWords > item.words ? `, eff ${item.effectiveWords}w` : ''
+    const sliceMeta = item.startLine !== null ? `${item.words}w / ${item.bytes}B${effective}, L${item.startLine}-L${item.endLine}; ` : 'missing; '
     lines.push(`  [${item.category}] ${item.path} (${sliceMeta}${item.reasons.join('; ')})`)
   }
 }
 
 function formatContextText(result) {
   const budget = result.maxContextWords !== null ? ` / ${result.maxContextWords}` : ''
-  const lines = [`docs-context (${result.scope}): ${result.readList.length} file(s), ${result.totalWords}${budget} word(s) from ${result.manifests.length} manifest(s)`]
+  const effective = result.effectiveWords > result.totalWords ? ` [effective ${result.effectiveWords}w]` : ''
+  const lines = [`docs-context (${result.scope}): ${result.readList.length} file(s), ${result.totalWords}${budget} word(s), ${result.totalBytes} B${effective} from ${result.manifests.length} manifest(s)`]
   for (const warning of result.warnings) lines.push(`warning: ${warning}`)
   appendReadList(lines, result.readList)
   if (result.unmappedPaths.length > 0) {
@@ -1068,12 +1249,20 @@ function formatContextText(result) {
 
 function formatDiffText(result) {
   const budget = result.maxContextWords !== null ? ` / ${result.maxContextWords}` : ''
+  const effective = result.effectiveWords > result.totalWords ? ` [effective ${result.effectiveWords}w]` : ''
   const lines = [
-    `docs-context (advisory diff against ${result.base} @ ${result.mergeBase.slice(0, 12)}): ${result.changedPaths.length} changed path(s), ${result.affectedOwners.length} affected owner(s), ${result.totalWords}${budget} word(s)`,
+    `docs-context (advisory diff against ${result.base} @ ${result.mergeBase.slice(0, 12)}): ${result.changedPaths.length} changed path(s), ${result.affectedOwners.length} affected owner(s), ${result.totalWords}${budget} word(s), ${result.totalBytes} B${effective}`,
   ]
   if (result.firstAdoption) lines.push('note: no ownership manifest existed at merge-base (first adoption)')
   for (const warning of result.warnings) lines.push(`warning: ${warning}`)
   appendReadList(lines, result.declaredContext)
+  if (result.historicalCandidates.length > 0) {
+    appendReadList(
+      lines,
+      result.historicalCandidates,
+      `Historical candidates (base-only mappings; excluded from current required budget: ${result.candidateWords} word(s), ${result.candidateBytes} B):`,
+    )
+  }
   if (result.mappingChanges.length > 0) {
     lines.push(`Mapping changes: ${result.mappingChanges.map(item => `${item.id} (${item.status})`).join(', ')}`)
   }
@@ -1086,7 +1275,10 @@ function formatDiffText(result) {
     lines.push(`Owner ${owner.id}${tag}:`)
     lines.push(`  changed: ${owner.affectedPaths.join(', ')}`)
     for (const doc of owner.reviewCandidates) {
-      const state = doc.touched ? 'touched — still verify semantics' : 'untouched — review candidate'
+      const { anchor } = splitTarget(doc.path)
+      let state = 'untouched — review candidate'
+      if (doc.sectionTouched) state = 'touched — still verify semantics'
+      else if (doc.fileTouched && anchor !== null) state = `file touched outside #${anchor} — section untouched, review candidate`
       const origin = doc.status === 'current' ? '' : `, ${doc.status}`
       lines.push(`  doc: ${doc.path} (${state}${origin})`)
     }
@@ -1120,7 +1312,7 @@ function main() {
   const repoFiles = needsRepoScan ? listRegularFiles(root) : []
 
   if (options.base !== undefined) {
-    const { mergeBase, changedPaths } = collectWorkingTreeChanges(root, options.base)
+    const { mergeBase, changedPaths, deletedPaths, untrackedPaths } = collectWorkingTreeChanges(root, options.base)
     const baseResolved = resolveBaseManifests(root, mergeBase, options.manifests)
     const currResolved = resolveCurrentManifests(root, options.manifests, repoFiles, { allowMissing: true })
     for (const selector of options.manifests) {
@@ -1139,10 +1331,10 @@ function main() {
       }
       return 1
     }
-    const result = runDiff(root, currResolved.merged, baseResolved.merged, options.base, mergeBase, changedPaths, options.role, options.maxContextWords)
+    const result = runDiff(root, currResolved.merged, baseResolved.merged, options.base, mergeBase, changedPaths, options.role, options.maxContextWords, deletedPaths, untrackedPaths)
     console.log(options.json ? JSON.stringify(result, null, 2) : formatDiffText(result))
-    if (options.maxContextWords !== undefined && result.totalWords > options.maxContextWords) {
-      console.error(`docs-context failed: declared context ${result.totalWords} word(s) exceeds --max-context-words ${options.maxContextWords}`)
+    if (options.maxContextWords !== undefined && result.effectiveWords > options.maxContextWords) {
+      console.error(`docs-context failed: declared context ${result.effectiveWords} effective word(s) (${result.totalWords} raw, ${result.totalBytes} B) exceeds --max-context-words ${options.maxContextWords}`)
       return 1
     }
     return 0
@@ -1160,6 +1352,15 @@ function main() {
   }
 
   if (options.check) {
+    const archivedPins = findArchivedTargets(root, merged)
+    if (archivedPins.length > 0) {
+      if (options.json) console.error(JSON.stringify({ ok: false, archivedTargets: archivedPins }, null, 2))
+      else {
+        console.error(`docs-context failed (${archivedPins.length} archived note pin(s)):`)
+        for (const item of archivedPins) console.error(`  ${item}`)
+      }
+      return 1
+    }
     const coverage = []
     const budgetViolations = []
     for (const owner of merged.owners) {
@@ -1170,12 +1371,13 @@ function main() {
       const ownerDocs = new Map(owner.docs.map(doc => [doc, new Set([`owner:${owner.id}`])]))
       const ownerCoupled = new Map(owner.coupled.map(item => [item, new Set([`owner:${owner.id} coupled`])]))
       const ownerReads = new Map(owner.read.map(item => [item, new Set([`owner:${owner.id} rationale`])]))
-      const { totalWords: contextWords } = buildReadingList(root, { inputPaths: [], ownerDocs, ownerCoupled, roleEntries: new Map(), ownerReads })
+      const { totalWords: contextWords, totalBytes: contextBytes, effectiveWords: contextEffectiveWords } = buildReadingList(root, { inputPaths: [], ownerDocs, ownerCoupled, roleEntries: new Map(), ownerReads })
       const ownerBudget = resolveContextBudget(options.maxContextWords, merged.maxContextWords, [owner])
-      if (ownerBudget !== null && contextWords > ownerBudget) {
-        budgetViolations.push(`${owner.manifest} (${owner.id}): context ${contextWords} word(s) exceeds budget ${ownerBudget}`)
+      if (ownerBudget !== null && contextEffectiveWords > ownerBudget) {
+        const basis = contextEffectiveWords > contextWords ? `${contextEffectiveWords} effective word(s) (${contextWords} raw, ${contextBytes} B)` : `${contextWords} word(s)`
+        budgetViolations.push(`${owner.manifest} (${owner.id}): context ${basis} exceeds budget ${ownerBudget}`)
       }
-      coverage.push({ id: owner.id, manifest: owner.manifest, matchedFiles: count, contextWords, maxContextWords: ownerBudget, allowEmpty: owner.allowEmpty })
+      coverage.push({ id: owner.id, manifest: owner.manifest, matchedFiles: count, contextWords, contextBytes, contextEffectiveWords, maxContextWords: ownerBudget, allowEmpty: owner.allowEmpty })
     }
     if (budgetViolations.length > 0) {
       if (options.json) console.error(JSON.stringify({ ok: false, manifests: merged.manifests, owners: coverage, budgetViolations }, null, 2))
@@ -1190,8 +1392,9 @@ function main() {
       console.log(`docs-context: ${merged.owners.length} owner(s) across ${merged.manifests.length} manifest(s) valid.`)
       for (const row of coverage) {
         const budget = row.maxContextWords !== null ? ` / ${row.maxContextWords}` : ''
+        const effective = row.contextEffectiveWords > row.contextWords ? ` [effective ${row.contextEffectiveWords}w]` : ''
         const note = row.allowEmpty ? ' (allowEmpty)' : ''
-        console.log(`  ${row.id}: ${row.matchedFiles} file(s), ${row.contextWords}${budget} word(s)${note}`)
+        console.log(`  ${row.id}: ${row.matchedFiles} file(s), ${row.contextWords}${budget} word(s), ${row.contextBytes} B${effective}${note}`)
       }
     }
     return 0
@@ -1200,7 +1403,8 @@ function main() {
   const result = computeDeclaredContext(root, merged, options.context, options.role, options.maxContextWords)
   console.log(options.json ? JSON.stringify(result, null, 2) : formatContextText(result))
   if (result.overBudget) {
-    console.error(`docs-context failed: declared context ${result.totalWords} word(s) exceeds budget ${result.maxContextWords}`)
+    const basis = result.effectiveWords > result.totalWords ? `${result.effectiveWords} effective word(s) (${result.totalWords} raw, ${result.totalBytes} B)` : `${result.totalWords} word(s)`
+    console.error(`docs-context failed: declared context ${basis} exceeds budget ${result.maxContextWords}`)
     return 1
   }
   return 0
