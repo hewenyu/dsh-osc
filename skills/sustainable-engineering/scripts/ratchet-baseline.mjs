@@ -23,6 +23,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { parseArgs } from 'node:util'
 
 const VERSION = '1.5.0'
 const HELP = `Usage: node ratchet-baseline.mjs [--root <dir>] [--config <file>] [--findings <file>] [--sarif <file>]
@@ -101,7 +102,41 @@ const CONFIG_KEYS = new Set(['baseline', 'exclude', 'rules'])
 
 class UsageError extends Error {}
 
-function parseArgs(argv) {
+function readCliOptions(argv) {
+  let parsed
+  try {
+    parsed = parseArgs({
+      args: argv,
+      strict: true,
+      tokens: true,
+      options: {
+        root: { type: 'string' },
+        config: { type: 'string' },
+        findings: { type: 'string' },
+        sarif: { type: 'string' },
+        base: { type: 'string' },
+        'carry-existing': { type: 'boolean' },
+        'allow-loosening': { type: 'boolean' },
+        prune: { type: 'boolean' },
+        init: { type: 'boolean' },
+        list: { type: 'boolean' },
+        'init-rule': { type: 'string' },
+        version: { type: 'boolean' },
+        help: { type: 'boolean', short: 'h' },
+      },
+    })
+  } catch (error) {
+    if (error?.code === 'ERR_PARSE_ARGS_UNKNOWN_OPTION' || error?.code === 'ERR_PARSE_ARGS_UNEXPECTED_POSITIONAL') {
+      const tok = /'([^']+)'/u.exec(error.message)?.[1] ?? error.message
+      throw new UsageError(`unknown argument: ${tok}`)
+    }
+    if (error?.code === 'ERR_PARSE_ARGS_INVALID_OPTION_VALUE') {
+      if (error.message.includes('does not take an argument')) throw new UsageError(error.message)
+      const flag = /Option '(--?[A-Za-z0-9-]+)(?: <[^>]+>)?'/u.exec(error.message)?.[1] ?? 'option'
+      throw new UsageError(`${flag} requires a value${error.message.includes('ambiguous') ? ', not an option' : ''}`)
+    }
+    throw error
+  }
   const options = {
     root: process.cwd(),
     config: 'scripts/governance/ratchet.config.json',
@@ -119,25 +154,23 @@ function parseArgs(argv) {
     if (options.mode !== 'check') throw new UsageError(`choose one mode; got --${options.mode} and --${mode}`)
     options.mode = mode
   }
-  const value = (arg, index) => {
-    const next = argv[index]
-    if (next === undefined || next.startsWith('-')) throw new UsageError(`${arg} requires a value`)
-    return next
-  }
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i]
-    if (arg === '-h' || arg === '--help') options.help = true
-    else if (arg === '--version') options.version = true
-    else if (arg === '--carry-existing') options.carryExisting = true
-    else if (arg === '--allow-loosening') options.allowLoosening = true
-    else if (arg === '--prune') setMode('prune')
-    else if (arg === '--init') setMode('init')
-    else if (arg === '--list') setMode('list')
-    else if (arg === '--init-rule') {
+  for (const tok of parsed.tokens) {
+    if (tok.kind !== 'option') throw new UsageError(`unknown argument: ${tok.value ?? '--'}`)
+    if (tok.name === 'help') options.help = true
+    else if (tok.name === 'version') options.version = true
+    else if (tok.name === 'carry-existing') options.carryExisting = true
+    else if (tok.name === 'allow-loosening') options.allowLoosening = true
+    else if (tok.name === 'prune') setMode('prune')
+    else if (tok.name === 'init') setMode('init')
+    else if (tok.name === 'list') setMode('list')
+    else if (tok.name === 'init-rule') {
       setMode('init-rule')
-      options.rule = value(arg, ++i)
-    } else if (['--root', '--config', '--findings', '--sarif', '--base'].includes(arg)) options[arg.slice(2)] = value(arg, ++i)
-    else throw new UsageError(`unknown argument: ${arg}`)
+      if (tok.value.startsWith('-')) throw new UsageError('--init-rule requires a value')
+      options.rule = tok.value
+    } else {
+      if (tok.value.startsWith('-')) throw new UsageError(`${tok.rawName} requires a value`)
+      options[tok.name] = tok.value
+    }
   }
   if (options.base !== undefined && !['check', 'prune'].includes(options.mode)) {
     throw new UsageError('--base applies to the check and --prune modes only')
@@ -783,7 +816,7 @@ function rekeyMoves(baseline, locations, targets) {
 }
 
 function main() {
-  const options = parseArgs(process.argv.slice(2))
+  const options = readCliOptions(process.argv.slice(2))
   if (options.help) {
     console.log(HELP)
     return 0

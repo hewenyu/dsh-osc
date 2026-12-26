@@ -20,6 +20,7 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { parseArgs } from 'node:util'
 
 const VERSION = '1.3.0'
 const DEFAULT_MANIFEST = 'scripts/governance/docs-ownership.manifest.json'
@@ -198,7 +199,39 @@ function splitTarget(target) {
   return { file: target.slice(0, idx), anchor: target.slice(idx + 1) }
 }
 
-function parseArgs(argv) {
+function readCliOptions(argv) {
+  let parsed
+  try {
+    parsed = parseArgs({
+      args: argv,
+      strict: true,
+      allowPositionals: true,
+      tokens: true,
+      options: {
+        root: { type: 'string' },
+        manifest: { type: 'string', multiple: true },
+        context: { type: 'string', multiple: true },
+        base: { type: 'string' },
+        check: { type: 'boolean' },
+        role: { type: 'string' },
+        'max-context-words': { type: 'string' },
+        json: { type: 'boolean' },
+        version: { type: 'boolean' },
+        help: { type: 'boolean', short: 'h' },
+      },
+    })
+  } catch (error) {
+    if (error?.code === 'ERR_PARSE_ARGS_UNKNOWN_OPTION' || error?.code === 'ERR_PARSE_ARGS_UNEXPECTED_POSITIONAL') {
+      const tok = /'([^']+)'/u.exec(error.message)?.[1] ?? error.message
+      throw new UsageError(`unknown argument: ${tok}`)
+    }
+    if (error?.code === 'ERR_PARSE_ARGS_INVALID_OPTION_VALUE') {
+      if (error.message.includes('does not take an argument')) throw new UsageError(error.message)
+      const flag = /Option '(--?[A-Za-z0-9-]+)(?: <[^>]+>)?'/u.exec(error.message)?.[1] ?? 'option'
+      throw new UsageError(`${flag} requires a value${error.message.includes('ambiguous') ? ', not an option' : ''}`)
+    }
+    throw error
+  }
   const options = {
     root: process.cwd(),
     manifests: [],
@@ -212,28 +245,29 @@ function parseArgs(argv) {
     help: false,
     version: false,
   }
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i]
-    if (arg === '-h' || arg === '--help') options.help = true
-    else if (arg === '--version') options.version = true
-    else if (arg === '--json') options.json = true
-    else if (arg === '--check') options.check = true
-    else if (arg === '--max-context-words') {
-      options.maxContextWords = parsePositiveInt(argv[++i], '--max-context-words')
-    } else if (arg === '--root' || arg === '--manifest' || arg === '--base' || arg === '--role') {
-      const value = argv[++i]
-      if (value === undefined || value.startsWith('-')) throw new UsageError(`${arg} requires a value${value?.startsWith('-') ? `, not an option: ${value}` : ''}`)
-      if (arg === '--manifest') options.manifests.push(value)
-      else options[arg.slice(2)] = value
-    } else if (arg === '--context') {
+  let inContext = false
+  for (const tok of parsed.tokens) {
+    if (tok.kind === 'positional' && inContext) {
+      options.context.push(validateRelPath(tok.value, '--context'))
+      continue
+    }
+    if (tok.kind !== 'option') throw new UsageError(`unknown argument: ${tok.value ?? '--'}`)
+    inContext = false
+    if (tok.name === 'help') options.help = true
+    else if (tok.name === 'version') options.version = true
+    else if (tok.name === 'json') options.json = true
+    else if (tok.name === 'check') options.check = true
+    else if (tok.name === 'max-context-words') options.maxContextWords = parsePositiveInt(tok.value, '--max-context-words')
+    else if (tok.name === 'context') {
       options.hasContext = true
-      let count = 0
-      while (i + 1 < argv.length && !argv[i + 1].startsWith('-')) {
-        options.context.push(validateRelPath(argv[++i], '--context'))
-        count++
-      }
-      if (count === 0) throw new UsageError('--context requires at least one repository-relative path')
-    } else throw new UsageError(`unknown argument: ${arg}`)
+      if (tok.value.startsWith('-')) throw new UsageError(`--context requires a value, not an option: ${tok.value}`)
+      options.context.push(validateRelPath(tok.value, '--context'))
+      inContext = true
+    } else {
+      if (tok.value.startsWith('-')) throw new UsageError(`${tok.rawName} requires a value, not an option: ${tok.value}`)
+      if (tok.name === 'manifest') options.manifests.push(tok.value)
+      else options[tok.name] = tok.value
+    }
   }
   if (options.help || options.version) return options
   const modeCount = Number(options.hasContext) + Number(options.base !== undefined) + Number(options.check)
@@ -528,7 +562,7 @@ function isRegularFile(root, relPath) {
   }
 }
 
-function visibleMarkdown(text, { keepCodeText = false } = {}) {
+function visibleBlocks(text) {
   const lines = text.split(/\r?\n/u)
   let frontMatterEnd = 0
   if (lines[0] === '---') {
@@ -598,9 +632,15 @@ function visibleMarkdown(text, { keepCodeText = false } = {}) {
       previousBlank = false
     }
   })
-  const joined = out.join('\n')
-  if (keepCodeText) return joined.replace(/(`+)([^`\n][\s\S]*?)\1/gu, '$2')
-  return joined.replace(/(`+)[^`\n][\s\S]*?\1/gu, match => match.replace(/[^\n]/gu, ' '))
+  return out
+}
+
+function unwrapInlineCode(text) {
+  return text.replace(/(`+)([^`\n][\s\S]*?)\1/gu, '$2')
+}
+
+function blankInlineCode(text) {
+  return text.replace(/(`+)[^`\n][\s\S]*?\1/gu, match => match.replace(/[^\n]/gu, ' '))
 }
 
 function slug(heading) {
@@ -613,24 +653,46 @@ function slug(heading) {
     .replace(/ /gu, '-')
 }
 
+function sumRangeCost(info, startLine, endLine) {
+  let words = 0
+  let effectiveWords = 0
+  let covered = 0
+  for (const seg of info.segments) {
+    if (seg.startLine >= startLine && seg.endLine <= endLine) {
+      words += seg.words
+      effectiveWords += seg.effectiveWords
+      covered += seg.endLine - seg.startLine + 1
+    }
+  }
+  const bytes = (startLine === 1 && endLine === info.totalLines)
+    ? info.totalBytes
+    : Buffer.byteLength(info.rawLines.slice(startLine - 1, endLine).join('\n'), 'utf8')
+  if (covered !== endLine - startLine + 1) {
+    const fallback = measureTextCost(info.rawLines.slice(startLine - 1, endLine).join('\n'))
+    return { words: fallback.words, bytes, effectiveWords: fallback.effectiveWords, dense: fallback.dense }
+  }
+  return { words, bytes, effectiveWords, dense: effectiveWords > words }
+}
+
 const fileInfoCache = new Map()
 
 function inspectFile(root, relFile) {
   const abs = resolve(root, relFile)
   if (fileInfoCache.has(abs)) return fileInfoCache.get(abs)
   if (!isRegularFile(root, relFile)) {
-    const missing = { exists: false, rawLines: [], totalLines: 0, totalWords: 0, totalBytes: 0, totalEffectiveWords: 0, totalDense: false, sections: new Map() }
+    const missing = { exists: false, rawLines: [], totalLines: 0, totalWords: 0, totalBytes: 0, totalEffectiveWords: 0, totalDense: false, segments: [], sections: new Map() }
     fileInfoCache.set(abs, missing)
     return missing
   }
   const text = readFileSync(abs, 'utf8')
   const rawLines = text.split(/\r?\n/u)
   const totalLines = rawLines.length
-  const fullCost = measureTextCost(text)
-  const sections = new Map()
+  const totalBytes = Buffer.byteLength(text, 'utf8')
+  const cutSet = new Set([1, totalLines + 1])
+  const headings = []
+  const htmlAnchors = []
   if (/\.md$/iu.test(relFile)) {
     const occurrences = new Map()
-    const headings = []
     const registerHeading = (headingText, level, startLine) => {
       const base = slug(headingText)
       let id = base
@@ -640,51 +702,69 @@ function inspectFile(root, relFile) {
       }
       occurrences.set(id, 0)
       headings.push({ id, level, startLine })
+      cutSet.add(startLine)
     }
-    const noCodeLines = visibleMarkdown(text, { keepCodeText: false }).split('\n')
-    const keepCodeLines = visibleMarkdown(text, { keepCodeText: true }).split('\n')
+    const blockLines = visibleBlocks(text)
+    const noCodeLines = blankInlineCode(blockLines.join('\n')).split('\n')
     const isParagraph = line => line.trim() !== '' && !/^\s{0,3}(?:#{1,6}(?:\s|$)|>|\||(?:=+|-+)\s*$)/u.test(line) && !LIST_ITEM.test(line)
-    noCodeLines.forEach((line, index) => {
-      const atx = /^\s{0,3}(#{1,6})\s+(.*?)(?:\s+#+)?\s*$/u.exec(line)
+    blockLines.forEach((line, index) => {
+      const atx = /^\s{0,3}(#{1,6})(?:\s+(.*?))?(?:\s+#+)?\s*$/u.exec(line)
       if (atx) {
-        const titleMatch = /^\s{0,3}(#{1,6})\s+(.*?)(?:\s+#+)?\s*$/u.exec(keepCodeLines[index] ?? '')
-        registerHeading(titleMatch ? titleMatch[2] : atx[2], atx[1].length, index + 1)
-      } else if (/^\s{0,3}(?:=+|-+)\s*$/u.test(line) && index > 0 && isParagraph(noCodeLines[index - 1])) {
+        registerHeading(unwrapInlineCode(atx[2] ?? ''), atx[1].length, index + 1)
+      } else if (/^\s{0,3}(?:=+|-+)\s*$/u.test(line) && index > 0 && isParagraph(blockLines[index - 1])) {
         let start = index - 1
-        while (start > 0 && isParagraph(noCodeLines[start - 1])) start--
+        while (start > 0 && isParagraph(blockLines[start - 1])) start--
         const level = line.trim().startsWith('=') ? 1 : 2
-        registerHeading(keepCodeLines.slice(start, index).map(item => item.trim()).join(' '), level, start + 1)
+        registerHeading(unwrapInlineCode(blockLines.slice(start, index).map(item => item.trim()).join(' ')), level, start + 1)
       }
-      for (const match of line.matchAll(/<a\s+[^>]*(?:id|name)=["']([^"']+)["']/giu)) {
-        const anchorId = match[1].toLowerCase()
-        if (!sections.has(anchorId)) {
-          const secCost = measureTextCost(rawLines.slice(index).join('\n'))
-          sections.set(anchorId, { startLine: index + 1, endLine: totalLines, ...secCost })
-        }
+      for (const match of (noCodeLines[index] ?? '').matchAll(/<a\s+[^>]*(?:id|name)=["']([^"']+)["']/giu)) {
+        htmlAnchors.push({ id: match[1].toLowerCase(), startLine: index + 1 })
+        cutSet.add(index + 1)
       }
     })
-    for (let i = 0; i < headings.length; i++) {
-      const current = headings[i]
-      let endLine = totalLines
-      for (let j = i + 1; j < headings.length; j++) {
-        if (headings[j].level <= current.level) {
-          endLine = headings[j].startLine - 1
-          break
-        }
-      }
-      const secCost = measureTextCost(rawLines.slice(current.startLine - 1, endLine).join('\n'))
-      sections.set(current.id, { startLine: current.startLine, endLine, ...secCost })
+  }
+  const cuts = [...cutSet].filter(n => n >= 1 && n <= totalLines + 1).sort((a, b) => a - b)
+  const segments = []
+  for (let i = 0; i < cuts.length - 1; i++) {
+    const startLine = cuts[i]
+    const endLine = cuts[i + 1] - 1
+    if (startLine <= endLine) {
+      const segCost = measureTextCost(rawLines.slice(startLine - 1, endLine).join('\n'))
+      segments.push({ startLine, endLine, ...segCost })
     }
   }
   const info = {
     exists: true,
     rawLines,
     totalLines,
-    totalWords: fullCost.words,
-    totalBytes: fullCost.bytes,
-    totalEffectiveWords: fullCost.effectiveWords,
-    totalDense: fullCost.dense,
-    sections,
+    totalWords: 0,
+    totalBytes,
+    totalEffectiveWords: 0,
+    totalDense: false,
+    segments,
+    sections: new Map(),
+  }
+  const fullCost = sumRangeCost(info, 1, totalLines)
+  info.totalWords = fullCost.words
+  info.totalEffectiveWords = fullCost.effectiveWords
+  info.totalDense = fullCost.dense
+  for (const anchor of htmlAnchors) {
+    if (!info.sections.has(anchor.id)) {
+      const secCost = sumRangeCost(info, anchor.startLine, totalLines)
+      info.sections.set(anchor.id, { startLine: anchor.startLine, endLine: totalLines, ...secCost })
+    }
+  }
+  for (let i = 0; i < headings.length; i++) {
+    const current = headings[i]
+    let endLine = totalLines
+    for (let j = i + 1; j < headings.length; j++) {
+      if (headings[j].level <= current.level) {
+        endLine = headings[j].startLine - 1
+        break
+      }
+    }
+    const secCost = sumRangeCost(info, current.startLine, endLine)
+    info.sections.set(current.id, { startLine: current.startLine, endLine, ...secCost })
   }
   fileInfoCache.set(abs, info)
   return info
@@ -733,9 +813,7 @@ function computeWorkingSetTotals(root, readList) {
     }
     let fileDense = false
     for (const [start, end] of merged) {
-      const cost = (start === 1 && end === info.totalLines)
-        ? { words: info.totalWords, bytes: info.totalBytes, effectiveWords: info.totalEffectiveWords, dense: info.totalDense }
-        : measureTextCost(info.rawLines.slice(start - 1, end).join('\n'))
+      const cost = sumRangeCost(info, start, end)
       totalWords += cost.words
       totalBytes += cost.bytes
       effectiveWords += cost.effectiveWords
@@ -828,14 +906,14 @@ function ancestorAgents(root, paths) {
     .map(([path, reasons]) => ({ path, reasons: [...reasons].sort() }))
 }
 
-function buildReadingList(root, { inputPaths, ownerDocs, ownerCoupled = new Map(), roleEntries, ownerReads }) {
-  const targetFiles = [
-    ...inputPaths,
+function buildReadingList(root, { inputPaths, ownerDocs, ownerCoupled = new Map(), roleEntries, ownerReads, allowArchived = false }) {
+  const declaredFiles = [
     ...[...ownerDocs.keys()].map(target => splitTarget(target).file),
     ...ownerCoupled.keys(),
     ...[...roleEntries.keys()].map(target => splitTarget(target).file),
     ...[...ownerReads.keys()].map(target => splitTarget(target).file),
-  ]
+  ].filter(file => allowArchived || !isArchivedNote(root, file))
+  const targetFiles = [...inputPaths, ...declaredFiles]
   const warnings = []
   if (!isRegularFile(root, 'AGENTS.md')) {
     warnings.push('root AGENTS.md not found; downstream standing instructions are unconfigured')
@@ -843,6 +921,7 @@ function buildReadingList(root, { inputPaths, ownerDocs, ownerCoupled = new Map(
   const instructions = ancestorAgents(root, targetFiles)
 
   const seen = new Map()
+  const warnedArchived = new Set()
   const addReading = (path, category, reasons) => {
     if (seen.has(path)) {
       const existing = seen.get(path)
@@ -850,8 +929,12 @@ function buildReadingList(root, { inputPaths, ownerDocs, ownerCoupled = new Map(
       return
     }
     const measured = measureTarget(root, path)
-    if (isArchivedNote(root, measured.file)) {
-      warnings.push(`pinned target "${path}" is an archived note (frozen history, not active authority)`)
+    if (!allowArchived && isArchivedNote(root, measured.file)) {
+      if (!warnedArchived.has(path)) {
+        warnedArchived.add(path)
+        warnings.push(`pinned target "${path}" is an archived note (frozen history, excluded from active reading list)`)
+      }
+      return
     }
     seen.set(path, {
       path,
@@ -1042,6 +1125,11 @@ function runDiff(root, merged, baseMerged, baseRef, mergeBase, changedPaths, rol
         const reasons = currRoleEntries.get(target) ?? new Set()
         reasons.add(`role:${roleName}`)
         currRoleEntries.set(target, reasons)
+        if (isArchivedNote(root, file)) {
+          const histReasons = baseOnlyRoles.get(target) ?? new Set()
+          histReasons.add(`role:${roleName} (archived)`)
+          baseOnlyRoles.set(target, histReasons)
+        }
       } else {
         const reasons = baseOnlyRoles.get(target) ?? new Set()
         reasons.add(`role:${roleName} (${isRegularFile(root, file) ? 'base-only-exists' : 'base-only-missing'})`)
@@ -1072,7 +1160,8 @@ function runDiff(root, merged, baseMerged, baseRef, mergeBase, changedPaths, rol
   const allOwnerIds = new Set([...merged.ownerById.keys(), ...(baseMerged ? baseMerged.ownerById.keys() : [])])
   const mappingChanges = []
   const affectedOwners = []
-  const mappedChanged = new Set()
+  const currMappedPaths = new Set()
+  const currMatchedOwners = []
   const currOwnerDocs = new Map()
   const currOwnerCoupled = new Map()
   const currOwnerReads = new Map()
@@ -1097,24 +1186,25 @@ function runDiff(root, merged, baseMerged, baseRef, mergeBase, changedPaths, rol
       if (mappingStatus !== 'unchanged') mappingChanges.push({ id, status: mappingStatus })
     }
 
-    const hits = new Set()
-    for (const path of changedPaths) {
-      if ((curr && ownerMatches(curr, path)) || (prev && ownerMatches(prev, path))) {
-        hits.add(path)
-        mappedChanged.add(path)
-      }
-    }
-    if (hits.size === 0) continue
+    const currHits = curr ? changedPaths.filter(path => ownerMatches(curr, path)) : []
+    const prevHits = prev ? changedPaths.filter(path => ownerMatches(prev, path)) : []
+    for (const path of currHits) currMappedPaths.add(path)
+    if (currHits.length > 0) currMatchedOwners.push(curr)
+    if (currHits.length === 0 && prevHits.length === 0) continue
 
-    const currDocs = new Set(curr?.docs ?? [])
-    const prevDocs = new Set(prev?.docs ?? [])
-    const allDocs = [...new Set([...currDocs, ...prevDocs])].sort()
+    const activeDocs = new Set(currHits.length > 0 ? curr.docs : [])
+    const histDocs = new Set(prevHits.length > 0 ? prev.docs : [])
+    const allDocs = [...new Set([...activeDocs, ...histDocs])].sort()
     const docs = allDocs.map((doc) => {
       const { file, anchor } = splitTarget(doc)
-      const inCurrent = currDocs.has(doc)
+      const inCurrent = activeDocs.has(doc)
       const status = inCurrent ? 'current' : (isRegularFile(root, file) ? 'base-only-exists' : 'base-only-missing')
-      if (inCurrent) addReason(currOwnerDocs, doc, `owner:${id}`)
-      else addReason(baseOnlyDocs, doc, `owner:${id} (${status})`)
+      if (inCurrent) {
+        addReason(currOwnerDocs, doc, `owner:${id}`)
+        if (isArchivedNote(root, file)) addReason(baseOnlyDocs, doc, `owner:${id} (archived)`)
+      } else {
+        addReason(baseOnlyDocs, doc, `owner:${id} (${status})`)
+      }
       const fileTouched = changedSet.has(file)
       let sectionTouched = fileTouched
       if (anchor !== null) {
@@ -1132,44 +1222,53 @@ function runDiff(root, merged, baseMerged, baseRef, mergeBase, changedPaths, rol
       return { path: doc, touched: sectionTouched, fileTouched, sectionTouched, status }
     })
 
-    const currCoupled = new Set(curr?.coupled ?? [])
-    const prevCoupled = new Set(prev?.coupled ?? [])
-    const coupledFiles = [...new Set([...currCoupled, ...prevCoupled])].sort().map((item) => {
-      const inCurrent = currCoupled.has(item)
+    const activeCoupled = new Set(currHits.length > 0 ? curr.coupled : [])
+    const histCoupled = new Set(prevHits.length > 0 ? prev.coupled : [])
+    const coupledFiles = [...new Set([...activeCoupled, ...histCoupled])].sort().map((item) => {
+      const inCurrent = activeCoupled.has(item)
       const status = inCurrent ? 'current' : (isRegularFile(root, item) ? 'base-only-exists' : 'base-only-missing')
-      if (inCurrent) addReason(currOwnerCoupled, item, `owner:${id} coupled`)
-      else addReason(baseOnlyCoupled, item, `owner:${id} coupled (${status})`)
+      if (inCurrent) {
+        addReason(currOwnerCoupled, item, `owner:${id} coupled`)
+        if (isArchivedNote(root, item)) addReason(baseOnlyCoupled, item, `owner:${id} coupled (archived)`)
+      } else {
+        addReason(baseOnlyCoupled, item, `owner:${id} coupled (${status})`)
+      }
       return { path: item, touched: changedSet.has(item), status }
     })
 
-    const currReads = new Set(curr?.read ?? [])
-    const prevReads = new Set(prev?.read ?? [])
-    const read = [...new Set([...currReads, ...prevReads])].sort()
+    const activeReads = new Set(currHits.length > 0 ? curr.read : [])
+    const histReads = new Set(prevHits.length > 0 ? prev.read : [])
+    const read = [...new Set([...activeReads, ...histReads])].sort()
     for (const item of read) {
       const { file } = splitTarget(item)
-      const inCurrent = currReads.has(item)
+      const inCurrent = activeReads.has(item)
       const status = inCurrent ? 'current' : (isRegularFile(root, file) ? 'base-only-exists' : 'base-only-missing')
-      if (inCurrent) addReason(currOwnerReads, item, `owner:${id} rationale`)
-      else addReason(baseOnlyReads, item, `owner:${id} rationale (${status})`)
+      if (inCurrent) {
+        addReason(currOwnerReads, item, `owner:${id} rationale`)
+        if (isArchivedNote(root, file)) addReason(baseOnlyReads, item, `owner:${id} rationale (archived)`)
+      } else {
+        addReason(baseOnlyReads, item, `owner:${id} rationale (${status})`)
+      }
     }
 
     affectedOwners.push({
       id,
       mappingStatus,
-      affectedPaths: [...hits].sort(),
+      affectedPaths: [...new Set([...currHits, ...prevHits])].sort(),
       reviewCandidates: docs,
       coupledFiles,
       read,
     })
   }
 
-  const unmappedPaths = changedPaths.filter(path => !mappedChanged.has(path))
+  const unmappedPaths = changedPaths.filter(path => !currMappedPaths.has(path))
   const declared = buildReadingList(root, {
     inputPaths: changedPaths,
     ownerDocs: currOwnerDocs,
     ownerCoupled: currOwnerCoupled,
     roleEntries: currRoleEntries,
     ownerReads: currOwnerReads,
+    allowArchived: false,
   })
   const hasBaseOnly = baseOnlyDocs.size > 0 || baseOnlyCoupled.size > 0 || baseOnlyRoles.size > 0 || baseOnlyReads.size > 0
   let historicalCandidates = []
@@ -1183,6 +1282,7 @@ function runDiff(root, merged, baseMerged, baseRef, mergeBase, changedPaths, rol
       ownerCoupled: baseOnlyCoupled,
       roleEntries: baseOnlyRoles,
       ownerReads: baseOnlyReads,
+      allowArchived: true,
     })
     historicalCandidates = baseList.readList.filter(item => !currentPaths.has(item.path))
     const candTotals = computeWorkingSetTotals(root, historicalCandidates)
@@ -1190,10 +1290,7 @@ function runDiff(root, merged, baseMerged, baseRef, mergeBase, changedPaths, rol
     candidateBytes = candTotals.totalBytes
   }
 
-  const matchedOwnerObjs = affectedOwners
-    .map(o => merged.ownerById.get(o.id) ?? baseMerged?.ownerById.get(o.id))
-    .filter(Boolean)
-  const maxContextWords = resolveContextBudget(cliMaxWords, merged.maxContextWords, matchedOwnerObjs)
+  const maxContextWords = resolveContextBudget(cliMaxWords, merged.maxContextWords, currMatchedOwners)
   const warnings = [...declared.warnings]
   if (maxContextWords !== null && declared.effectiveWords > maxContextWords) {
     const basis = declared.effectiveWords > declared.totalWords
@@ -1296,7 +1393,7 @@ function formatDiffText(result) {
 }
 
 function main() {
-  const options = parseArgs(process.argv.slice(2))
+  const options = readCliOptions(process.argv.slice(2))
   if (options.help) {
     console.log(HELP)
     return 0

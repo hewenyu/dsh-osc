@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
-import { unlinkSync } from 'node:fs'
-import { symlinkSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { readFileSync, symlinkSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, it } from 'node:test'
-import { commitAll, git, run, sandbox, write } from './helpers.mjs'
+import { commitAll, git, REPO, run, sandbox, SCRIPTS, TIMEOUT, write } from './helpers.mjs'
 
 const VALID_POSTMORTEM = `# Postmortem: Worker dropped buffered events on shutdown
 
@@ -282,5 +282,192 @@ describe('verify-governance-tree', () => {
     assert.equal(run('verify-governance-tree.mjs', ['--no-ref-check', '--check-refs', 'docs/guide.md'], dir).code, 2)
     assert.equal(run('verify-governance-tree.mjs', ['--check-refs', 'docs/nope.md'], dir).code, 2)
     assert.equal(run('verify-governance-tree.mjs', ['--check-refs', 'docs/*.nope'], dir).code, 2)
+  })
+
+  it('only hard-fails flags backed by a single static util.parseArgs definition and isolates subshell cwd', (t) => {
+    const dir = sandbox(t)
+    write(dir, 'scripts/computed.mjs', [
+      "import { parseArgs } from 'node:util'",
+      "const flag = '--strict'",
+      "const { values } = parseArgs({ options: { [flag.slice(2)]: { type: 'boolean' } } })",
+      'if (!values.strict) process.exit(1)',
+      '',
+    ].join('\n'))
+    write(dir, 'scripts/shorthand.mjs', [
+      "import { parseArgs } from 'node:util'",
+      "const strict = { type: 'boolean' }",
+      'const { values } = parseArgs({ options: { strict } })',
+      'if (!values.strict) process.exit(1)',
+      '',
+    ].join('\n'))
+    write(dir, 'scripts/spread.mjs', [
+      "import { parseArgs } from 'node:util'",
+      "const base = { strict: { type: 'boolean' } }",
+      'const { values } = parseArgs({ options: { ...base } })',
+      'if (!values.strict) process.exit(1)',
+      '',
+    ].join('\n'))
+    write(dir, 'scripts/multi.mjs', [
+      "import { parseArgs } from 'node:util'",
+      "const a = parseArgs({ strict: false, options: { first: { type: 'boolean' } } })",
+      "const b = parseArgs({ options: { second: { type: 'boolean' } } })",
+      'if (!a.values.first && !b.values.second) process.exit(1)',
+      '',
+    ].join('\n'))
+    write(dir, 'scripts/custom.mjs', [
+      "const allowed = new Set(['--help', '--dynamic'])",
+      'function parseArgs(argv) {',
+      "  if (argv.includes('--help')) return { help: true }",
+      '  for (const arg of argv) if (!allowed.has(arg)) throw new Error(`unknown ${arg}`)',
+      '  return {}',
+      '}',
+      'parseArgs(process.argv.slice(2))',
+      '',
+    ].join('\n'))
+    write(dir, 'scripts/neg.mjs', [
+      "import { parseArgs } from 'node:util'",
+      "parseArgs({ allowNegative: true, options: { color: { type: 'boolean' }, config: { type: 'string' } } })",
+      '',
+    ].join('\n'))
+    write(dir, 'packages/web/build.mjs', 'export {}\n')
+    write(dir, 'check.mjs', 'export {}\n')
+    write(dir, 'AGENTS.md', [
+      '# Root',
+      '',
+      '```sh',
+      'node scripts/computed.mjs --strict',
+      'node scripts/shorthand.mjs --strict',
+      'node scripts/spread.mjs --strict',
+      'node scripts/multi.mjs --second',
+      'node scripts/custom.mjs --dynamic',
+      'node scripts/neg.mjs --no-color',
+      '(cd packages/web && node build.mjs)',
+      'node check.mjs',
+      'cd packages/web && node build.mjs',
+      '```',
+      '',
+    ].join('\n'))
+    write(dir, 'CLAUDE.md', '@AGENTS.md\n')
+
+    const execNode = (script, args, cwd = dir) => {
+      const r = spawnSync(process.execPath, [script, ...args], { cwd, encoding: 'utf8', timeout: TIMEOUT })
+      return { code: r.status, out: r.stdout, err: r.stderr }
+    }
+    assert.equal(execNode('scripts/computed.mjs', ['--strict']).code, 0)
+    assert.equal(execNode('scripts/shorthand.mjs', ['--strict']).code, 0)
+    assert.equal(execNode('scripts/spread.mjs', ['--strict']).code, 0)
+    assert.equal(execNode('scripts/multi.mjs', ['--second']).code, 0)
+    assert.equal(execNode('scripts/custom.mjs', ['--dynamic']).code, 0)
+    assert.equal(execNode('scripts/neg.mjs', ['--no-color']).code, 0)
+    assert.notEqual(execNode('scripts/neg.mjs', ['--no-config']).code, 0)
+
+    const ok = run('verify-governance-tree.mjs', [], dir)
+    assert.equal(ok.code, 0, ok.err)
+    assert.match(ok.err, /skipped static check for "--strict" on scripts\/computed\.mjs/u)
+    assert.match(ok.err, /skipped static check for "--strict" on scripts\/shorthand\.mjs/u)
+    assert.match(ok.err, /skipped static check for "--strict" on scripts\/spread\.mjs/u)
+    assert.match(ok.err, /skipped static check for "--second" on scripts\/multi\.mjs/u)
+    assert.match(ok.err, /skipped static check for "--dynamic" on scripts\/custom\.mjs/u)
+
+    write(dir, 'scripts/static.mjs', [
+      "import { parseArgs } from 'node:util'",
+      "const { values } = parseArgs({ options: { strict: { type: 'boolean' } } })",
+      'if (!values.strict) process.exit(1)',
+      '',
+    ].join('\n'))
+    write(dir, 'AGENTS.md', [
+      '# Root',
+      '',
+      '```sh',
+      'node scripts/static.mjs --strict',
+      'node scripts/static.mjs --stric',
+      'node scripts/neg.mjs --no-config',
+      'node scripts/neg.mjs --no-color',
+      '(cd packages/web && node build.mjs)',
+      'node check.mjs',
+      'node packages/web/missing.mjs',
+      'echo "$(cd packages/web && node build.mjs)"',
+      'node check.mjs',
+      '```',
+      '',
+    ].join('\n'))
+    const bad = run('verify-governance-tree.mjs', [], dir)
+    assert.equal(bad.code, 1)
+    assert.doesNotMatch(bad.err, /unknown flag "--strict"/u)
+    assert.match(bad.err, /command passes unknown flag "--stric" to scripts\/static\.mjs/u)
+    assert.match(bad.err, /command passes unknown flag "--no-config" to scripts\/neg\.mjs/u)
+    assert.doesNotMatch(bad.err, /unknown flag "--no-color"/u)
+    assert.match(bad.err, /missing script "packages\/web\/missing\.mjs"/u)
+
+    const subshellRun = spawnSync('sh', ['-e', '-c', '(cd packages/web && node build.mjs)\nnode check.mjs'], {
+      cwd: dir, encoding: 'utf8', timeout: TIMEOUT,
+    })
+    assert.equal(subshellRun.status, 0, subshellRun.stderr)
+
+    write(dir, 'AGENTS.md', [
+      '# Root',
+      '',
+      '```sh',
+      'if [ -d packages/web ]; then',
+      '  cd packages/web && node build.mjs',
+      'fi',
+      'node check.mjs',
+      '```',
+      '',
+    ].join('\n'))
+    const compoundOk = run('verify-governance-tree.mjs', [], dir)
+    assert.equal(compoundOk.code, 0, compoundOk.err)
+    assert.match(compoundOk.err, /skipped cwd-relative command checks after conditional cd/u)
+
+    write(dir, 'AGENTS.md', [
+      '# Root',
+      '',
+      '```sh',
+      'cd packages/web && node missing-sub.mjs',
+      'node check.mjs',
+      '```',
+      '',
+    ].join('\n'))
+    assert.equal(run('verify-governance-tree.mjs', [], dir).code, 1)
+
+    const realDir = sandbox(t)
+    write(realDir, 'AGENTS.md', [
+      '# Root',
+      '',
+      '```sh',
+      'node skills/sustainable-engineering/scripts/verify-agent-notes.mjs --for-paths AGENTS.md',
+      '```',
+      '',
+    ].join('\n'))
+    write(realDir, 'CLAUDE.md', '@AGENTS.md\n')
+    write(realDir, 'skills/sustainable-engineering/scripts/verify-agent-notes.mjs', readFileSync(join(SCRIPTS, 'verify-agent-notes.mjs'), 'utf8'))
+    assert.equal(run('verify-governance-tree.mjs', [], realDir).code, 0)
+
+    const repoCheckOk = run('verify-governance-tree.mjs', ['--root', REPO, '--check-refs', 'README.md', '--check-refs', 'README.en.md'], REPO)
+    assert.equal(repoCheckOk.code, 0, repoCheckOk.err)
+    assert.equal(repoCheckOk.err, '', `unexpected advisories on repo READMEs: ${repoCheckOk.err}`)
+
+    write(realDir, 'AGENTS.md', [
+      '# Root',
+      '',
+      '```sh',
+      'node skills/sustainable-engineering/scripts/verify-agent-notes.mjs --for-path AGENTS.md',
+      'node skills/sustainable-engineering/scripts/verify-agent-notes.mjs --cached',
+      '```',
+      '',
+    ].join('\n'))
+    const realBad = run('verify-governance-tree.mjs', [], realDir)
+    assert.equal(realBad.code, 1)
+    assert.match(realBad.err, /unknown flag "--for-path"/u)
+    assert.match(realBad.err, /unknown flag "--cached"/u)
+
+    write(realDir, 'AGENTS.md', '# Root\n')
+    write(realDir, 'README.md', '# Demo\n\nSee `<repo>/docs/example.md` and `docs/actually-missing.md`.\n')
+    const readmeBad = run('verify-governance-tree.mjs', ['--no-ref-check'], realDir)
+    assert.equal(readmeBad.code, 0)
+    const readmeRefFail = run('verify-governance-tree.mjs', ['--check-refs', 'README.md'], realDir)
+    assert.equal(readmeRefFail.code, 1)
+    assert.doesNotMatch(readmeRefFail.err, /<repo>\/docs\/example\.md/u)
+    assert.match(readmeRefFail.err, /missing path "docs\/actually-missing\.md"/u)
   })
 })

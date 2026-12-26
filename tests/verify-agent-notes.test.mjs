@@ -339,5 +339,67 @@ describe('verify-agent-notes', () => {
       assert.equal(run('verify-agent-notes.mjs', ['--for-paths', 'a.ts', '--base', 'HEAD'], dir).code, 2)
       assert.equal(run('verify-agent-notes.mjs', ['--json'], dir).code, 2)
     })
+
+    it('computes coreWords from the exact returned coreStartLine..coreEndLine span including intermediate sections', (t) => {
+      const dir = sandbox(t)
+      write(dir, `${NOTES}/README.md`, '# Agent Notes\n')
+      const implText = [
+        '# Agent Note: Verification span cost',
+        '',
+        'Status: implemented',
+        'Touches: src/span.ts',
+        '',
+        '## Problem',
+        '',
+        'Mismatch.',
+        '',
+        '## Decision',
+        '',
+        'Keep one span.',
+        '',
+        '## Verification',
+        '',
+        Array.from({ length: 500 }, () => 'proof').join(' '),
+        '',
+        '## Alternatives considered',
+        '',
+        '- **None.** Keep.',
+        '',
+        '## Consequences',
+        '',
+        'Consistent.',
+        '',
+      ].join('\n')
+      const implPath = `${NOTES}/implemented/architecture/2026-01-10-span.md`
+      const propPath = `${NOTES}/proposed/feature/2026-01-11-prop.md`
+      const rejPath = `${NOTES}/rejected/process/2026-01-12-rej.md`
+      write(dir, implPath, implText)
+      write(dir, propPath, withMeta(proposed, ['Touches: src/span.ts']))
+      write(dir, rejPath, withMeta(rejectedNote, ['Touches: src/span.ts']))
+
+      const res = run('verify-agent-notes.mjs', ['--for-paths', 'src/span.ts', '--json'], dir)
+      assert.equal(res.code, 0, res.err)
+      const data = JSON.parse(res.out)
+      const textRes = run('verify-agent-notes.mjs', ['--for-paths', 'src/span.ts'], dir)
+      assert.equal(textRes.code, 0, textRes.err)
+      assert.match(textRes.out, /#decision or #proposal \+ #alternatives-considered/u)
+
+      const countSpan = (relPath, start, end) => read(dir, relPath)
+        .split(/\r?\n/u)
+        .slice(start - 1, end)
+        .join('\n')
+        .split(/\s+/u)
+        .filter(Boolean)
+        .length
+
+      for (const note of data.matchedNotes) {
+        const expected = countSpan(note.path, note.coreStartLine, note.coreEndLine)
+        assert.equal(note.coreWords, expected, `${note.path} coreWords mismatch`)
+        assert.match(textRes.out, new RegExp(`core L${note.coreStartLine}-L${note.coreEndLine} ${expected}w`, 'u'))
+      }
+      const impl = data.matchedNotes.find(n => n.lifecycle === 'implemented')
+      assert.ok(impl.coreWords > 500, `expected implemented span with 500-word Verification > 500, got ${impl.coreWords}`)
+      assert.equal(data.coreWords, data.matchedNotes.reduce((sum, n) => sum + n.coreWords, 0))
+    })
   })
 })

@@ -18,6 +18,7 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { parseArgs } from 'node:util'
 
 const VERSION = '1.5.0'
 const HELP = `Usage: node verify-agent-notes.mjs [--root <dir>] [--dir <notes-dir>] [--classes <a,b,...>]
@@ -201,7 +202,40 @@ function parsePositiveInt(value, flag) {
   return parsed
 }
 
-function parseArgs(argv) {
+function readCliOptions(argv) {
+  let parsed
+  try {
+    parsed = parseArgs({
+      args: argv,
+      strict: true,
+      allowPositionals: true,
+      tokens: true,
+      options: {
+        root: { type: 'string' },
+        dir: { type: 'string' },
+        classes: { type: 'string' },
+        'warn-words': { type: 'string' },
+        base: { type: 'string' },
+        'allow-frozen-change': { type: 'boolean' },
+        'for-paths': { type: 'string', multiple: true },
+        'for-base': { type: 'string' },
+        json: { type: 'boolean' },
+        version: { type: 'boolean' },
+        help: { type: 'boolean', short: 'h' },
+      },
+    })
+  } catch (error) {
+    if (error?.code === 'ERR_PARSE_ARGS_UNKNOWN_OPTION' || error?.code === 'ERR_PARSE_ARGS_UNEXPECTED_POSITIONAL') {
+      const tok = /'([^']+)'/u.exec(error.message)?.[1] ?? error.message
+      throw new UsageError(`unknown argument: ${tok}`)
+    }
+    if (error?.code === 'ERR_PARSE_ARGS_INVALID_OPTION_VALUE') {
+      if (error.message.includes('does not take an argument')) throw new UsageError(error.message)
+      const flag = /Option '(--?[A-Za-z0-9-]+)(?: <[^>]+>)?'/u.exec(error.message)?.[1] ?? 'option'
+      throw new UsageError(`${flag} requires a value${error.message.includes('ambiguous') ? ', not an option' : ''}`)
+    }
+    throw error
+  }
   const options = {
     root: process.cwd(),
     dir: '.agents/notes',
@@ -216,34 +250,32 @@ function parseArgs(argv) {
     help: false,
     version: false,
   }
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i]
-    if (arg === '-h' || arg === '--help') options.help = true
-    else if (arg === '--version') options.version = true
-    else if (arg === '--allow-frozen-change') options.allowFrozenChange = true
-    else if (arg === '--json') options.json = true
-    else if (arg === '--warn-words') {
-      options.warnWords = parsePositiveInt(argv[++i], '--warn-words')
-    } else if (arg === '--for-paths') {
+  let inForPaths = false
+  for (const tok of parsed.tokens) {
+    if (tok.kind === 'positional' && inForPaths) {
+      options.forPaths.push(validateRelPath(tok.value, '--for-paths'))
+      continue
+    }
+    if (tok.kind !== 'option') throw new UsageError(`unknown argument: ${tok.value ?? '--'}`)
+    inForPaths = false
+    if (tok.name === 'help') options.help = true
+    else if (tok.name === 'version') options.version = true
+    else if (tok.name === 'allow-frozen-change') options.allowFrozenChange = true
+    else if (tok.name === 'json') options.json = true
+    else if (tok.name === 'warn-words') options.warnWords = parsePositiveInt(tok.value, '--warn-words')
+    else if (tok.name === 'for-paths') {
       options.hasForPaths = true
-      let count = 0
-      while (i + 1 < argv.length && !argv[i + 1].startsWith('-')) {
-        options.forPaths.push(validateRelPath(argv[++i], '--for-paths'))
-        count++
-      }
-      if (count === 0) throw new UsageError('--for-paths requires at least one repository-relative path')
-    } else if (['--root', '--dir', '--classes', '--base', '--for-base'].includes(arg)) {
-      const value = argv[++i]
-      if (value === undefined) throw new UsageError(`${arg} requires a value`)
-      if ((arg === '--base' || arg === '--for-base') && value.startsWith('-')) {
-        throw new UsageError(`${arg} must name a commit, not an option: ${value}`)
-      }
-      if (arg === '--classes') {
-        options.classes = value.split(',').map(item => item.trim()).filter(Boolean)
-        if (options.classes.length === 0) throw new UsageError('--classes must name at least one class')
-      } else if (arg === '--for-base') options.forBase = value
-      else options[arg.slice(2)] = value
-    } else throw new UsageError(`unknown argument: ${arg}`)
+      if (tok.value.startsWith('-')) throw new UsageError(`--for-paths requires a value, not an option: ${tok.value}`)
+      options.forPaths.push(validateRelPath(tok.value, '--for-paths'))
+      inForPaths = true
+    } else if (tok.name === 'base' || tok.name === 'for-base') {
+      if (tok.value.startsWith('-')) throw new UsageError(`${tok.rawName} must name a commit, not an option: ${tok.value}`)
+      if (tok.name === 'for-base') options.forBase = tok.value
+      else options.base = tok.value
+    } else if (tok.name === 'classes') {
+      options.classes = tok.value.split(',').map(item => item.trim()).filter(Boolean)
+      if (options.classes.length === 0) throw new UsageError('--classes must name at least one class')
+    } else options[tok.name] = tok.value
   }
   if (options.allowFrozenChange && options.base === undefined) {
     throw new UsageError('--allow-frozen-change only applies with --base')
@@ -421,16 +453,17 @@ function checkFormat(text, lifecycle, fileName, fail) {
     }
   }
 
+  const coreTitles = (lifecycle === 'proposed' || lifecycle === 'rejected')
+    ? new Set(['Proposal', 'Alternatives considered'])
+    : new Set(['Decision', 'Alternatives considered'])
   let coreStartLine = null
   let coreEndLine = null
-  let coreWords = 0
   for (const [index, heading] of headings.entries()) {
     const next = headings[index + 1]
     const sectionEnd = next ? next.number - 1 : lines.length
-    if (heading.title === 'Decision' || heading.title === 'Proposal' || heading.title === 'Alternatives considered') {
+    if (coreTitles.has(heading.title)) {
       coreStartLine = coreStartLine === null ? heading.number : Math.min(coreStartLine, heading.number)
       coreEndLine = coreEndLine === null ? sectionEnd : Math.max(coreEndLine, sectionEnd)
-      coreWords += countWords(lines.slice(heading.number - 1, sectionEnd).join('\n'))
     }
     if (!REQUIRED[lifecycle].includes(heading.title)) continue
     const body = prose
@@ -443,6 +476,7 @@ function checkFormat(text, lifecycle, fileName, fail) {
       fail(`"## ${heading.title}" holds only a placeholder (TODO/TBD); write the content or leave the note in proposed/`)
     }
   }
+  const coreWords = coreStartLine !== null ? countWords(lines.slice(coreStartLine - 1, coreEndLine).join('\n')) : 0
 
   return {
     title: titleMatch ? titleMatch[1].trim() : '',
@@ -577,7 +611,7 @@ function checkSupersedes(notesDirLabel, primaryNotes, notesByFilename, errors) {
 }
 
 function main() {
-  const options = parseArgs(process.argv.slice(2))
+  const options = readCliOptions(process.argv.slice(2))
   if (options.help) {
     console.log(HELP)
     return 0
@@ -762,7 +796,7 @@ function main() {
     if (options.json) {
       console.log(JSON.stringify({ mode, targetPaths, totalWords, totalBytes, coreWords, untaggedActiveNotes, matchedNotes }, null, 2))
     } else {
-      console.log(`verify-agent-notes (${mode}, L2 candidates — read #decision / #alternatives-considered first; proposals are not active rules): ${matchedNotes.length} candidate(s) (core ${coreWords}w, full ${totalWords}w / ${totalBytes}B)`)
+      console.log(`verify-agent-notes (${mode}, L2 candidates — read #decision or #proposal + #alternatives-considered first; proposals are not active rules): ${matchedNotes.length} candidate(s) (core ${coreWords}w, full ${totalWords}w / ${totalBytes}B)`)
       if (targetPaths.length === 0) console.log('No working-tree changes relative to merge-base.')
       for (const note of matchedNotes) {
         const pending = note.pendingSupersessionBy ? ` [pendingSupersessionBy: ${note.pendingSupersessionBy}]` : ''

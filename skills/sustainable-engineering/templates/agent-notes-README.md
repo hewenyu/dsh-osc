@@ -19,11 +19,11 @@ Updating the note that already owns a decision satisfies the rule; do not create
 
 ## Layout
 
-`{lifecycle}/{class}/yyyy-mm-dd-topic.md`. The date is when the topic was first proposed. The path is the index: there is no `INDEX.md`, so parallel branches never conflict on one file. Before designing, project L2 candidate metadata first (read `#decision`/`#alternatives-considered` before expanding full notes):
+`{lifecycle}/{class}/yyyy-mm-dd-topic.md`. The date is when the topic was first proposed. The path is the index: there is no `INDEX.md`, so parallel branches never conflict on one file. Before designing, search on Day 1 with `rg`; once `scripts/governance/verify-agent-notes.mjs` is installed (Week 1), project L2 candidate metadata and read `#decision` or `#proposal` plus `#alternatives-considered` before expanding full notes:
 
 ```sh
-node scripts/governance/verify-agent-notes.mjs --for-paths <touched-paths>
 rg -l -i "<module or concept>" .agents/notes/{implemented,rejected,proposed} | xargs head -n 3
+node scripts/governance/verify-agent-notes.mjs --for-paths <touched-paths>
 ```
 
 Titles name the chosen option and the one it beat ("SQLite, not Redis, for local job state") so this search finds both.

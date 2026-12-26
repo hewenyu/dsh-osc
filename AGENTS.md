@@ -1,6 +1,6 @@
 # AGENTS.md
 
-This repository publishes four independent Agent Skills, each backed by standalone zero-dependency Node.js 24+ checks (9 scripts total): `sustainable-engineering` (core governance), `doc-stewardship` (small-model doc steward), `unslop` (plain briefings, anti-calque prose, and diff comment/suppression hygiene), and `adversarial-review` (read-only breaker and proof harness). Read [sustainable-engineering/SKILL.md](skills/sustainable-engineering/SKILL.md) before changing anything under `skills/`.
+This repository publishes four independent Agent Skills, each backed by standalone zero-dependency Node.js 24+ checks (9 scripts total): `sustainable-engineering` (core governance), `doc-stewardship` (small-model doc steward), `unslop` (plain briefings, anti-calque prose, and diff comment/suppression hygiene), and `adversarial-review` (read-only breaker and proof harness). `docs-context.mjs` routes area-specific doc-review context; before editing anything under `skills/` (including the three companion skills) for the first time in a session, also read [sustainable-engineering/SKILL.md](skills/sustainable-engineering/SKILL.md) once (deduplicate if already loaded).
 
 ## Layout
 

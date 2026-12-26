@@ -53,7 +53,7 @@ DEST=~/.agents/skills             # Codex user global; use ~/.gemini/config/skil
 ```
 
 - **Four independent skills**: Alongside [sustainable-engineering](skills/sustainable-engineering/SKILL.md), copy any subset of [doc-stewardship](skills/doc-stewardship/SKILL.md), [unslop](skills/unslop/SKILL.md), and [adversarial-review](skills/adversarial-review/SKILL.md) (zero cross-skill coupling).
-- **Codex & Antigravity paths**: Codex uses `~/.agents/skills/` (global) or `.agents/skills/` (project); Antigravity uses `~/.gemini/config/skills/` (global) or `.agents/skills/` (project).
+- **Codex & Antigravity paths**: Codex uses `~/.agents/skills/` (global) or `<repo>/.agents/skills/` (project); Antigravity uses `~/.gemini/config/skills/` (global) or `<repo>/.agents/skills/` (project).
 
 </details>
 
@@ -86,7 +86,7 @@ AI makes writing code fast, but without persistent decision memory and mechanica
 
 ## 🛠 Not Just Prompts: Zero-Dependency Checks
 
-Ships with **9 standalone Node.js 24+ scripts** (6 in `sustainable-engineering` + 1 each in `doc-stewardship`, `unslop`, and `adversarial-review`, zero external dependencies) you can run directly or copy into `scripts/governance/`:
+Ships with **9 standalone Node.js 24+ scripts** (6 in `sustainable-engineering` + 1 each in `doc-stewardship`, `unslop`, and `adversarial-review`, zero external dependencies) you can run directly or copy into `<repo>/scripts/governance/`:
 
 ```text
 $ node scripts/governance/verify-doc-budgets.mjs --list
@@ -139,7 +139,7 @@ Every rung delivers standalone value. Stop at the rung matching your repository 
 | Rung | Effort | What you adopt |
 |---|---|---|
 | **Day 1** | 15 min | Root `AGENTS.md` + `CLAUDE.md` (`@AGENTS.md`); `.agents/notes/`; first note (merge new standing rules from [templates/AGENTS.md](skills/sustainable-engineering/templates/AGENTS.md) on upgrade) |
-| **Week 1** | 1–2 hrs | Wire budgets, notes, links, tree, and diff-hygiene checks into CI; prove each fails once; one-page `docs/architecture.md` |
+| **Week 1** | 1–2 hrs | Wire budgets, notes, links, tree, and diff-hygiene checks into CI; prove each fails once; one-page `<repo>/docs/architecture.md` |
 | **Growing team** | Ongoing | Promote repeated review comments to checks; ratchet legacy debt; `CODEOWNERS`, hooks, postmortems, executed review proofs |
 | **Scale** | Ongoing | Numbered guidelines, generated catalogs + `--check`, append-only checks, SARIF ratchets, `sync-governance.mjs` upgrades |
 
@@ -149,7 +149,7 @@ See [adoption-ladder.md](skills/sustainable-engineering/references/adoption-ladd
 
 ## 🧪 Dogfooded & Tri-Agent Verified
 
-This repository maintains itself with its own rules ([AGENTS.md](AGENTS.md), [.agents/notes/](.agents/notes/README.md)), ships **200 parallel positive, negative-control, contract-parity, and isolation tests** verified on Node 24 in CI, and was stress-tested independently by **Claude Code**, **Codex**, and **Antigravity**.
+This repository maintains itself with its own rules ([AGENTS.md](AGENTS.md), [.agents/notes/](.agents/notes/README.md)), ships **206 parallel positive, negative-control, contract-parity, and isolation tests** verified on Node 24 in CI, and was stress-tested independently by **Claude Code**, **Codex**, and **Antigravity**.
 
 ## 🤝 Contributing
 

@@ -17,6 +17,7 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { parseArgs } from 'node:util'
 
 const VERSION = '1.5.0'
 const HELP = `Usage: node verify-doc-budgets.mjs [--root <dir>] [--manifest <file>] [--list]
@@ -103,19 +104,46 @@ function compileGlob(glob) {
   return new RegExp(`^${globSource(glob)}$`, 'u')
 }
 
-function parseArgs(argv) {
-  const options = { root: process.cwd(), manifest: 'scripts/governance/doc-budgets.manifest.json', list: false, base: undefined, allowCeilingChange: false, help: false, version: false }
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i]
-    if (arg === '-h' || arg === '--help') options.help = true
-    else if (arg === '--version') options.version = true
-    else if (arg === '--list') options.list = true
-    else if (arg === '--allow-ceiling-change') options.allowCeilingChange = true
-    else if (arg === '--root' || arg === '--manifest' || arg === '--base') {
-      const value = argv[++i]
-      if (value === undefined || value.startsWith('-')) throw new UsageError(`${arg} requires a value${value?.startsWith('-') ? `, not an option: ${value}` : ''}`)
-      options[arg.slice(2)] = value
-    } else throw new UsageError(`unknown argument: ${arg}`)
+function readCliOptions(argv) {
+  let parsed
+  try {
+    parsed = parseArgs({
+      args: argv,
+      strict: true,
+      options: {
+        root: { type: 'string' },
+        manifest: { type: 'string' },
+        list: { type: 'boolean' },
+        base: { type: 'string' },
+        'allow-ceiling-change': { type: 'boolean' },
+        version: { type: 'boolean' },
+        help: { type: 'boolean', short: 'h' },
+      },
+    })
+  } catch (error) {
+    if (error?.code === 'ERR_PARSE_ARGS_UNKNOWN_OPTION' || error?.code === 'ERR_PARSE_ARGS_UNEXPECTED_POSITIONAL') {
+      const tok = /'([^']+)'/u.exec(error.message)?.[1] ?? error.message
+      throw new UsageError(`unknown argument: ${tok}`)
+    }
+    if (error?.code === 'ERR_PARSE_ARGS_INVALID_OPTION_VALUE') {
+      if (error.message.includes('does not take an argument')) throw new UsageError(error.message)
+      const flag = /Option '(--?[A-Za-z0-9-]+)(?: <[^>]+>)?'/u.exec(error.message)?.[1] ?? 'option'
+      throw new UsageError(`${flag} requires a value${error.message.includes('ambiguous') ? ', not an option' : ''}`)
+    }
+    throw error
+  }
+  const values = parsed.values
+  for (const [flag, val] of [['--root', values.root], ['--manifest', values.manifest], ['--base', values.base]]) {
+    if (val !== undefined && val.startsWith('-')) throw new UsageError(`${flag} requires a value, not an option: ${val}`)
+  }
+  const options = {
+    root: values.root ?? process.cwd(),
+    manifest: values.manifest ?? 'scripts/governance/doc-budgets.manifest.json',
+    list: Boolean(values.list),
+    base: values.base,
+    allowCeilingChange: Boolean(values['allow-ceiling-change']),
+    help: Boolean(values.help),
+    version: Boolean(values.version),
   }
   if (options.allowCeilingChange && options.base === undefined) throw new UsageError('--allow-ceiling-change only applies with --base')
   return options
@@ -282,7 +310,7 @@ function loadBase(root, ref, manifestRel) {
 }
 
 function main() {
-  const options = parseArgs(process.argv.slice(2))
+  const options = readCliOptions(process.argv.slice(2))
   if (options.help) {
     console.log(HELP)
     return 0

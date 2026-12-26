@@ -17,6 +17,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { parseArgs } from 'node:util'
 
 const VERSION = '1.2.0'
 const VALID_GRADES = new Set(['reproduced', 'verified', 'static lead'])
@@ -59,7 +60,40 @@ function isOutsideRoot(root, filePath) {
   return rel.startsWith('..') || isAbsolute(rel)
 }
 
-function parseArgs(argv) {
+function readCliOptions(argv) {
+  let parsed
+  try {
+    parsed = parseArgs({
+      args: argv,
+      strict: true,
+      tokens: true,
+      options: {
+        root: { type: 'string' },
+        snapshot: { type: 'string' },
+        'verify-clean': { type: 'string' },
+        verify: { type: 'string' },
+        'check-snapshot': { type: 'string' },
+        'require-clean': { type: 'boolean' },
+        'drop-refuted': { type: 'boolean' },
+        out: { type: 'string' },
+        'timeout-ms': { type: 'string' },
+        json: { type: 'boolean' },
+        version: { type: 'boolean' },
+        help: { type: 'boolean', short: 'h' },
+      },
+    })
+  } catch (error) {
+    if (error?.code === 'ERR_PARSE_ARGS_UNKNOWN_OPTION' || error?.code === 'ERR_PARSE_ARGS_UNEXPECTED_POSITIONAL') {
+      const tok = /'([^']+)'/u.exec(error.message)?.[1] ?? error.message
+      throw new UsageError(`unknown argument: ${tok}`)
+    }
+    if (error?.code === 'ERR_PARSE_ARGS_INVALID_OPTION_VALUE') {
+      if (error.message.includes('does not take an argument')) throw new UsageError(error.message)
+      const flag = /Option '(--?[A-Za-z0-9-]+)(?: <[^>]+>)?'/u.exec(error.message)?.[1] ?? 'option'
+      throw new UsageError(`${flag} requires a value${error.message.includes('ambiguous') ? ', not an option' : ''}`)
+    }
+    throw error
+  }
   const options = {
     root: process.cwd(),
     mode: undefined,
@@ -79,32 +113,29 @@ function parseArgs(argv) {
     if (options.mode !== undefined) throw new UsageError(`choose one mode: got --${options.mode} and --${mode}`)
     options.mode = mode
   }
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i]
-    if (arg === '-h' || arg === '--help') options.help = true
-    else if (arg === '--version') options.version = true
-    else if (arg === '--require-clean') options.requireClean = true
-    else if (arg === '--drop-refuted') options.dropRefuted = true
-    else if (arg === '--json') options.json = true
-    else if (arg === '--timeout-ms') options.timeoutMs = parsePositiveInt(argv[++i], '--timeout-ms')
-    else if (['--root', '--snapshot', '--verify-clean', '--verify', '--check-snapshot', '--out'].includes(arg)) {
-      const value = argv[++i]
-      if (value === undefined || value.startsWith('-')) {
-        throw new UsageError(`${arg} requires a value${value?.startsWith('-') ? `, not an option: ${value}` : ''}`)
-      }
-      if (arg === '--root') options.root = value
-      else if (arg === '--snapshot') {
+  for (const tok of parsed.tokens) {
+    if (tok.kind !== 'option') throw new UsageError(`unknown argument: ${tok.value ?? '--'}`)
+    if (tok.name === 'help') options.help = true
+    else if (tok.name === 'version') options.version = true
+    else if (tok.name === 'require-clean') options.requireClean = true
+    else if (tok.name === 'drop-refuted') options.dropRefuted = true
+    else if (tok.name === 'json') options.json = true
+    else if (tok.name === 'timeout-ms') options.timeoutMs = parsePositiveInt(tok.value, '--timeout-ms')
+    else {
+      if (tok.value.startsWith('-')) throw new UsageError(`${tok.rawName} requires a value, not an option: ${tok.value}`)
+      if (tok.name === 'root') options.root = tok.value
+      else if (tok.name === 'snapshot') {
         setMode('snapshot')
-        options.snapshot = value
-      } else if (arg === '--verify-clean') {
+        options.snapshot = tok.value
+      } else if (tok.name === 'verify-clean') {
         setMode('verify-clean')
-        options.verifyClean = value
-      } else if (arg === '--verify') {
+        options.verifyClean = tok.value
+      } else if (tok.name === 'verify') {
         setMode('verify')
-        options.verify = value
-      } else if (arg === '--check-snapshot') options.checkSnapshot = value
-      else if (arg === '--out') options.out = value
-    } else throw new UsageError(`unknown argument: ${arg}`)
+        options.verify = tok.value
+      } else if (tok.name === 'check-snapshot') options.checkSnapshot = tok.value
+      else if (tok.name === 'out') options.out = tok.value
+    }
   }
   if (options.help || options.version) return options
   if (options.mode === undefined) throw new UsageError('choose one mode: --snapshot, --verify-clean, or --verify')
@@ -306,7 +337,7 @@ function loadSnapshot(path) {
 }
 
 function main() {
-  const options = parseArgs(process.argv.slice(2))
+  const options = readCliOptions(process.argv.slice(2))
   if (options.help) {
     console.log(HELP)
     return 0

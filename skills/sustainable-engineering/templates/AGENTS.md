@@ -15,12 +15,12 @@ node scripts/governance/verify-doc-budgets.mjs
 node scripts/governance/verify-agent-notes.mjs
 node scripts/governance/verify-md-links.mjs
 node scripts/governance/verify-governance-tree.mjs
-node scripts/governance/ratchet-baseline.mjs   # once the ratchet is adopted (Growing team)
+[ ! -f scripts/governance/ratchet.config.json ] && [ ! -f scripts/governance/ratchet.baseline.json ] || node scripts/governance/ratchet-baseline.mjs   # once the ratchet is adopted (Growing team)
 ```
 
 ## Before designing a change
 
-- **Query decision memory first.** Run `node scripts/governance/verify-agent-notes.mjs --for-paths <touched-paths>` (L2 candidates: `proposed/` notes are unshipped proposals, not active rules; read `#decision`/`#alternatives-considered` before full notes) and `rg -l -i "<module or concept>" .agents/notes/{implemented,rejected,proposed} | xargs head -n 3` for untagged notes. Never re-propose a rejected option without new evidence that beats its recorded reason ([format](.agents/notes/README.md)).
+- **Query decision memory first.** On Day 1 (before governance scripts are installed), search `rg -l -i "<module or concept>" .agents/notes/{implemented,rejected,proposed} | xargs head -n 3`. Once `scripts/governance/verify-agent-notes.mjs` is installed (Week 1), also run `node scripts/governance/verify-agent-notes.mjs --for-paths <touched-paths>` for L2 candidates (`proposed/` notes are unshipped proposals, not active rules; read `#decision` or `#proposal` plus `#alternatives-considered` before full notes). Never re-propose a rejected option without new evidence that beats its recorded reason ([format](.agents/notes/README.md)).
 - **Mock only external boundaries** (network, clock, model API). Verify external state through the real entry path: the shipped CLI, server, or loader, not a hand-assembled object.
 
 ## Conventions

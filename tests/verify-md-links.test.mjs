@@ -183,11 +183,31 @@ describe('verify-md-links', () => {
     }
   })
 
-  it('negative control: inline-code pseudo-headings do not create valid Markdown anchors', (t) => {
+  it('handles Setext backticked headings while rejecting bare inline-code and fenced pseudo-headings', (t) => {
     const dir = sandbox(t)
-    write(dir, 'README.md', '# Real\n\n`## Fake Anchor`\n\n[broken](#fake-anchor)\n')
+    write(dir, 'doc.md', [
+      '[See build](#build)',
+      '',
+      '`Build`',
+      '-----',
+      '',
+      'Instructions.',
+      '',
+      '# API `foo()`',
+      '',
+      '# API `foo()`',
+      '',
+      '[first](#api-foo) [second](#api-foo-1)',
+      '',
+    ].join('\n'))
+    const ok = check(dir)
+    assert.equal(ok.code, 0, ok.err)
+
+    write(dir, 'README.md', '# Real\n\n`## Fake Anchor`\n\n```md\n## Fenced Anchor\n```\n\n`<a id="code-anchor"></a>`\n\n[broken](#fake-anchor)\n[fenced](#fenced-anchor)\n[code](#code-anchor)\n')
     const bad = check(dir)
     assert.equal(bad.code, 1)
     assert.match(bad.err, /#fake-anchor/u)
+    assert.match(bad.err, /#fenced-anchor/u)
+    assert.match(bad.err, /#code-anchor/u)
   })
 })

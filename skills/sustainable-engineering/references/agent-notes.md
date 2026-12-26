@@ -70,7 +70,7 @@ The filename holds the proposal date; Git holds the rest. Only `rejected` carrie
 | proposed → implemented | Move file. Set `Status: implemented`. Rewrite `## Proposal` as present-tense `## Decision`. Fold criteria/risks into `## Consequences` or `## Verification`. Delete plans. |
 | proposed → rejected | Move file. Add reason to Status. Change nothing else (`--base` freezes edits). |
 | implemented, facts drift | Update paths, names, and defaults in place; no change-history paragraphs. Do not use `Supersedes:` for local fact drift. |
-| implemented, reversed | Full decision replacement only: write a new note with `Supersedes: <old-file>`, cross-link both, and move the old note to `archived/` in the same change. CI fails until the old note leaves `implemented/`. |
+| implemented, reversed | Full decision replacement only: write a new note with `Supersedes: <old-file>`, cross-link both, and move the old note to `archived/` in the same change. When scope merely narrows and old paths remain valid, narrow `Touches:` in place instead. |
 | implemented → archived | When complete and inactive: move unchanged, add `Archived: yyyy-mm-dd` on line 4, freeze (`--base`; `--allow-frozen-change` waives under reviewed override PRs). |
 | rejected, obsolete | Delete it once the mistake is no longer tempting. |
 
@@ -80,16 +80,16 @@ Plan language (`## Plan`, `## Migration plan`, `## Acceptance criteria`) in ship
 
 One note records one decision, not a PR log. Keep multi-PR work in `proposed/` until its acceptance criteria ship, updating `docs/` per merged slice. Track checklists in the issue tracker. Bound growth with `--warn-words <n>` on live notes and glob ceilings in [`verify-doc-budgets.mjs`](../scripts/verify-doc-budgets.mjs).
 
-### Consolidation
+### Consolidation and filename collisions
 
-Merge a superseded implemented note only when the owner keeps every unique rationale, alternative, consequence, and verification, and inbound links are repaired.
+Merge a superseded implemented note only when the owner keeps every unique rationale, alternative, consequence, and verification, and inbound links are repaired. Pick distinct filenames for new notes; to migrate a legacy collision, rename the active note and update inbound links, `Supersedes:`, and manifests together (use a reviewed `--base <ref> --allow-frozen-change` PR only if renaming a frozen record).
 
 ## Progressive reading strategy (L0–L3)
 
 - **L0:** standing root/subtree `AGENTS.md`.
 - **L1:** task-direct contracts, `coupled` files, and `#anchor` doc slices.
-- **L2:** `verify-agent-notes.mjs --for-paths <path>...` (or `--for-base <ref>`) lightweight candidate metadata (title, authority tag, `matchedTouches`, core/full cost). A hit is not a mandatory full read: `implemented/` is an active constraint, `proposed/` is an unshipped proposal (not yet active), and `rejected/` is a declined option.
-- **L3:** read `#decision` / `#alternatives-considered` first; expand `Problem`, `Consequences`, or `archived/` history only when needed.
+- **L2:** `verify-agent-notes.mjs --for-paths <path>...` (or `--for-base <ref>`) lightweight metadata (title, authority tag, `matchedTouches`, core/full cost). A hit is not a mandatory full read: `implemented/` is active, `proposed/` is unshipped, and `rejected/` is declined.
+- **L3:** read `#decision` (`implemented/`) or `#proposal` (`proposed/`/`rejected/`) plus `#alternatives-considered` first. Expand `## Problem` when scope or assumptions are unclear, and `## Consequences` for operational trade-offs or follow-up obligations; never auto-load raw `--json`, every candidate's core slice, or full `archived/` history by default.
 
 ## Workflow inside a change
 
