@@ -7,7 +7,7 @@ describe('verify-review-proof (adversarial-review)', () => {
   it('verifies real citations, safetyFact, reproduced and verified findings in isolated TMPDIR, and confirms clean worktree', (t) => {
     const repo = sandbox(t)
     const outside = sandbox(t)
-    write(repo, 'src/calc.js', 'export const add = (a, b) => a + b\n')
+    write(repo, 'src/calc.mjs', 'export const add = (a, b) => a + b\n')
     git(repo, 'init', '-q')
     commitAll(repo, 'seed')
 
@@ -21,21 +21,21 @@ describe('verify-review-proof (adversarial-review)', () => {
       safetyFact: {
         claim: 'add(2, 3) returns 5',
         proofStep: 4,
-        command: `node -e "import('./src/calc.js').then(m => { if (m.add(2, 3) !== 5) process.exit(1) })"`,
+        command: `node -e "import('./src/calc.mjs').then(m => { if (m.add(2, 3) !== 5) process.exit(1) })"`,
       },
       findings: [
         {
           title: 'string concatenation bug',
           grade: 'reproduced',
-          file: 'src/calc.js',
+          file: 'src/calc.mjs',
           line: 1,
-          command: `node -e "import('./src/calc.js').then(m => { if (m.add('1', 2) === '12') { console.log('concat'); process.exit(1) } })"`,
+          command: `node -e "import('./src/calc.mjs').then(m => { if (m.add('1', 2) === '12') { console.log('concat'); process.exit(1) } })"`,
           expectOutput: 'concat',
         },
         {
           title: 'uses external TMPDIR',
           grade: 'verified',
-          file: 'src/calc.js',
+          file: 'src/calc.mjs',
           line: 1,
           command: `node -e "import('node:fs').then(fs => fs.writeFileSync(process.env.TMPDIR + '/probe.txt', 'ok'))"`,
           expectExit: 0,
@@ -43,7 +43,7 @@ describe('verify-review-proof (adversarial-review)', () => {
         {
           title: 'untested prod timeout',
           grade: 'static lead',
-          file: 'src/calc.js',
+          file: 'src/calc.mjs',
           line: 1,
           blockedBy: 'requires live upstream latency',
         },
@@ -51,7 +51,7 @@ describe('verify-review-proof (adversarial-review)', () => {
     }))
 
     const ok = runReview('verify-review-proof.mjs', ['--verify', claimsFile, '--check-snapshot', snap, '--require-clean', '--out', outFile, '--json'], repo)
-    assert.equal(ok.code, 0, ok.err)
+    assert.equal(ok.code, 0, ok.err || ok.out)
     const report = JSON.parse(ok.out)
     assert.equal(report.ok, true)
     assert.equal(report.verified.length, 2)
@@ -73,7 +73,7 @@ describe('verify-review-proof (adversarial-review)', () => {
     }))
     assert.equal(runReview('verify-review-proof.mjs', ['--verify', refuted], repo).code, 1)
     const dropped = runReview('verify-review-proof.mjs', ['--verify', refuted, '--drop-refuted', '--json'], repo)
-    assert.equal(dropped.code, 0, dropped.err)
+    assert.equal(dropped.code, 0, dropped.err || dropped.out)
     assert.equal(JSON.parse(dropped.out).dropped.length, 1)
 
     const badLine = join(outside, 'badline.json')
