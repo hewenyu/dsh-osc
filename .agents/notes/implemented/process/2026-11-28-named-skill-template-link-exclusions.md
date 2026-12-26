@@ -1,6 +1,7 @@
 # Agent Note: Exclude only named skill template subtrees by default in verify-md-links
 
 Status: implemented
+Touches: skills/sustainable-engineering/scripts/verify-md-links.mjs, tests/verify-md-links.test.mjs
 
 ## Problem
 

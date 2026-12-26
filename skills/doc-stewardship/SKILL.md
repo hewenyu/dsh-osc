@@ -21,7 +21,7 @@ Use after a PR merges (or on a PR branch before merge) to verify and repair docu
 1. **Require a bounded dispatch:** base ref or commit range, changed paths, allowed edit areas, and role (if configured).
 2. **Compute declared context first:** run `node scripts/governance/docs-context.mjs --base <ref> --role doc-steward` (or from this skill's `scripts/` directory with `--root <repo>`). Read every listed `AGENTS.md`, owning doc, role doc, and pinned rationale note before editing.
 3. **Check unmapped paths:** an unmapped path means "no declared owner", not "no docs affected." Inspect it briefly when it changes a public CLI, API, config, or error contract.
-4. **Verify against real code:** compare every touched and untouched review candidate against the actual diff. Update current-state docs in present tense, relocate misplaced module/public contract prose out of source comments into `docs/` (flagging historical rationale walls for `.agents/notes/`), replace drifted hand-copied catalogs with links or generator updates, strip history phrases ("previously", "we decided") and AI filler, and replace machine-translated calques in touched paragraphs with idiomatic project terminology (flagging uncertain domain terms for human confirmation).
+4. **Verify against real code:** compare every touched and untouched review candidate (plus `coupled` contract files) against the actual diff. Apply **itemized delta edits** in present tense rather than monolithic whole-doc rewrites that drop edge cases; verify linked notes or gates before deleting a standing rule. Relocate misplaced module/public contract prose out of source comments into `docs/` (flagging historical rationale walls for `.agents/notes/`), replace drifted hand-copied catalogs with links or generator updates, strip history phrases ("previously", "we decided") and AI filler, and replace machine-translated calques in touched paragraphs with idiomatic project terminology.
 5. **Run repository checks:** run the repository's existing doc budget, link, note, and generator `--check` commands (only what the repository configures). Report only commands actually run.
 6. **Return a bounded handoff:** lead with 1–2 plain sentences stating what docs changed and what needs human attention, followed by exact changed paths, commands run, and any `static lead` or terminology questions.
 
@@ -40,7 +40,7 @@ Use on a fixed cadence (for example weekly or every 20 merged PRs) over a finite
 
 ## Tool and template
 
-- [`scripts/docs-context.mjs`](scripts/docs-context.mjs): zero-dependency Node.js (>= 24) script. Modes: `--context <paths...>`, `--base <git-ref>`, `--check`. Supports repeatable `--manifest <file-or-glob>` fragments so teams do not collide on one central ownership file.
+- [`scripts/docs-context.mjs`](scripts/docs-context.mjs): zero-dependency Node.js (>= 24) script. Modes: `--context <paths...>`, `--base <git-ref>`, `--check`. Supports repeatable `--manifest <file-or-glob>` fragments, `doc.md#anchor` section slices, `coupled` whole-file contracts, and CJK-aware working-set budgets (`maxContextWords` / `--max-context-words`).
 - [`templates/docs-ownership.manifest.json`](templates/docs-ownership.manifest.json): starter ownership manifest (version 1).
 
 ## References

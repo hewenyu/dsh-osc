@@ -1,6 +1,7 @@
 # Agent Note: Separate mutating unslop and read-only adversarial-review companion skills
 
 Status: implemented
+Touches: skills/unslop/**, skills/adversarial-review/**, .claude-plugin/marketplace.json, .github/doc-budgets.manifest.json
 
 ## Problem
 

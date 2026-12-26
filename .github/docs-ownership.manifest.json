@@ -1,22 +1,38 @@
 {
   "version": 1,
+  "maxContextWords": 2800,
   "roles": {
     "doc-steward": ["AGENTS.md", ".agents/notes/README.md"]
   },
   "owners": [
     {
       "id": "sustainable-engineering-skill",
+      "maxContextWords": 3600,
       "paths": ["skills/sustainable-engineering/**"],
-      "docs": ["skills/sustainable-engineering/SKILL.md", "README.md", "README.en.md"],
+      "docs": [
+        "skills/sustainable-engineering/SKILL.md",
+        "README.md#2-四个正交-skill-分工",
+        "README.en.md#2-four-orthogonal-skills"
+      ],
+      "coupled": [
+        ".claude-plugin/marketplace.json"
+      ],
       "read": [
         ".agents/notes/implemented/architecture/2026-11-23-standalone-zero-dependency-scripts.md",
-        ".agents/notes/implemented/architecture/2026-12-25-code-first-verification-gates.md"
+        ".agents/notes/implemented/architecture/2026-12-26-programmatic-context-projection-and-stale-memory-eviction.md"
       ]
     },
     {
       "id": "doc-stewardship-skill",
       "paths": ["skills/doc-stewardship/**"],
-      "docs": ["skills/doc-stewardship/SKILL.md", "README.md", "README.en.md"],
+      "docs": [
+        "skills/doc-stewardship/SKILL.md",
+        "README.md#2-四个正交-skill-分工",
+        "README.en.md#2-four-orthogonal-skills"
+      ],
+      "coupled": [
+        ".claude-plugin/marketplace.json"
+      ],
       "read": [
         ".agents/notes/implemented/architecture/2026-11-28-independent-core-and-doc-stewardship-skills.md",
         ".agents/notes/implemented/process/2026-11-28-advisory-docs-context-routing.md"
@@ -25,7 +41,14 @@
     {
       "id": "unslop-skill",
       "paths": ["skills/unslop/**"],
-      "docs": ["skills/unslop/SKILL.md", "README.md", "README.en.md"],
+      "docs": [
+        "skills/unslop/SKILL.md",
+        "README.md#2-四个正交-skill-分工",
+        "README.en.md#2-four-orthogonal-skills"
+      ],
+      "coupled": [
+        ".claude-plugin/marketplace.json"
+      ],
       "read": [
         ".agents/notes/implemented/architecture/2026-12-02-unslop-and-adversarial-review-skills.md",
         ".agents/notes/implemented/architecture/2026-12-21-plain-language-in-existing-skills.md"
@@ -34,7 +57,14 @@
     {
       "id": "adversarial-review-skill",
       "paths": ["skills/adversarial-review/**"],
-      "docs": ["skills/adversarial-review/SKILL.md", "README.md", "README.en.md"],
+      "docs": [
+        "skills/adversarial-review/SKILL.md",
+        "README.md#2-四个正交-skill-分工",
+        "README.en.md#2-four-orthogonal-skills"
+      ],
+      "coupled": [
+        ".claude-plugin/marketplace.json"
+      ],
       "read": [
         ".agents/notes/implemented/architecture/2026-12-02-unslop-and-adversarial-review-skills.md",
         ".agents/notes/implemented/architecture/2026-12-25-code-first-verification-gates.md"
@@ -43,7 +73,11 @@
     {
       "id": "governance-tests-and-ci",
       "paths": ["tests/**", ".github/**", ".claude-plugin/**"],
-      "docs": ["AGENTS.md", "README.md", "README.en.md"]
+      "docs": [
+        "AGENTS.md",
+        "README.md#-它不只是-prompt开箱即用的机械门禁",
+        "README.en.md#-not-just-prompts-zero-dependency-checks"
+      ]
     }
   ]
 }

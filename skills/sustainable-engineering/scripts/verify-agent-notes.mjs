@@ -1,45 +1,52 @@
 #!/usr/bin/env node
-// sustainable-engineering v1.4.0
+// sustainable-engineering v1.5.0
 /**
- * verify-agent-notes: enforce the path-encoded layout and in-file format of Agent Notes.
+ * verify-agent-notes: enforce the path-encoded layout, metadata, and format of Agent Notes.
  *
  * Layout: `<dir>/{lifecycle}/{class}/yyyy-mm-dd-topic.md`, lifecycle in proposed | implemented |
  * rejected | archived, class from a closed set. A centralized INDEX file is rejected anywhere in
  * the tree. Translations (`topic.zh.md`) must have their primary sibling and skip format checks.
- * Required sections must carry visible content other than HTML comments or a bare TODO/TBD.
- * With `--base <ref>`, relative to the merge-base of the ref and HEAD, files under `archived/`
- * must be unchanged and files under `rejected/` may only be added or deleted unless
- * `--allow-frozen-change` is passed. Zero dependencies; Node.js >= 24.
+ * Optional `Touches:` and `Supersedes:` header fields enable index-free task projection
+ * (`--for-paths`, `--for-base`, `--json`) and require notes superseded by implemented/archived
+ * notes to move into `archived/`. With `--base <ref>`, relative to the merge-base of the ref and
+ * HEAD, files under `archived/` must be unchanged and files under `rejected/` may only be added
+ * or deleted unless `--allow-frozen-change` is passed. Zero dependencies; Node.js >= 24.
  *
  * Exit codes: 0 valid, 1 violations found, 2 usage or environment error.
  */
 
 import { execFileSync } from 'node:child_process'
 import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs'
-import { join, relative, resolve } from 'node:path'
+import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 
-const VERSION = '1.4.0'
+const VERSION = '1.5.0'
 const HELP = `Usage: node verify-agent-notes.mjs [--root <dir>] [--dir <notes-dir>] [--classes <a,b,...>]
          [--warn-words <n>] [--base <git-ref> [--allow-frozen-change]]
+         [--for-paths <repo-path>... | --for-base <git-ref>] [--json]
 
-Verify Agent Notes (decision records) under .agents/notes/.
+Verify Agent Notes (decision records) under .agents/notes/ and project active notes by path.
 
 Options:
-  --root <dir>           Repository root (default: cwd).
-  --dir <path>           Notes directory relative to --root (default: .agents/notes).
-  --classes <list>       Comma-separated closed set of class folders
-                         (default: feature,bug-fix,simplification,architecture,process,testing).
-  --warn-words <n>       Warn on stderr (still exit 0) when a live note under proposed/ or
-                         implemented/ (including translations) exceeds <n> CJK-aware words.
-                         Use verify-doc-budgets.mjs glob ceilings for hard caps.
-  --base <git-ref>       Also fail when, relative to the merge-base of <git-ref> and HEAD, a
-                         file under archived/ was modified, renamed, or deleted (archived notes
-                         are frozen), or a file under rejected/ was modified (rejected notes
-                         may only be added or deleted).
-  --allow-frozen-change  With --base, report frozen-note changes without failing. Never waives
-                         format, date, section, or index violations.
-  --version              Print the version.
-  -h, --help             Show this help.
+  --root <dir>              Repository root (default: cwd).
+  --dir <path>              Notes directory relative to --root (default: .agents/notes).
+  --classes <list>          Comma-separated closed set of class folders
+                            (default: feature,bug-fix,simplification,architecture,process,testing).
+  --warn-words <n>          Warn on stderr (still exit 0) when a live note under proposed/ or
+                            implemented/ (including translations) exceeds <n> CJK-aware words.
+                            Use verify-doc-budgets.mjs glob ceilings for hard caps.
+  --base <git-ref>          Also fail when, relative to the merge-base of <git-ref> and HEAD, a
+                            file under archived/ was modified, renamed, or deleted (archived notes
+                            are frozen), or a file under rejected/ was modified (rejected notes
+                            may only be added or deleted).
+  --allow-frozen-change     With --base, report frozen-note changes without failing. Never waives
+                            format, date, section, supersession, or index violations.
+  --for-paths <path>...     Query active notes (proposed, implemented, rejected) whose Touches:
+                            globs match any given repository-relative path (validates notes first).
+  --for-base <git-ref>      Query active notes matching paths changed since merge-base(<git-ref>,
+                            HEAD) through the working tree (validates notes first).
+  --json                    Emit machine-readable JSON for --for-paths or --for-base.
+  --version                 Print the version.
+  -h, --help                Show this help.
 
 Checks:
   - path is {lifecycle}/{class}/yyyy-mm-dd-kebab-topic.md with a real, non-future date
@@ -49,6 +56,11 @@ Checks:
       implemented  -> Status: implemented
       rejected     -> Status: rejected — <one-line reason>
       archived     -> Status: implemented, then line 4 "Archived: yyyy-mm-dd"
+  - optional header lines before the blank line preceding "## Problem":
+      Touches: <comma-separated relative globs/paths>
+      Supersedes: <comma-separated primary note filenames>
+  - implemented/archived notes superseding another note require the target to live in archived/;
+    proposed notes may supersede only implemented/ or archived/ notes; cycles are rejected
   - archived notes carry a real "Archived:" date
   - body opens with "## Problem"; required sections per lifecycle, each with visible
     content that is not only an HTML comment or a bare TODO/TBD
@@ -61,6 +73,8 @@ Exit codes: 0 ok, 1 violations, 2 usage or environment error.`
 
 const LIFECYCLES = ['proposed', 'implemented', 'rejected', 'archived']
 const LIVE_LIFECYCLES = new Set(['proposed', 'implemented'])
+const ACTIVE_LIFECYCLES = new Set(['proposed', 'implemented', 'rejected'])
+const LIFECYCLE_ORDER = { proposed: 0, implemented: 1, rejected: 2 }
 const DEFAULT_CLASSES = ['feature', 'bug-fix', 'simplification', 'architecture', 'process', 'testing']
 const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/gu
 const CJK_PUNCTUATION_ONLY = /^[\u3000-\u303f\uff00-\uff65]+$/u
@@ -99,6 +113,56 @@ function countWords(text) {
     .length
 }
 
+function globSource(glob, inBrace = false) {
+  let source = ''
+  for (let i = 0; i < glob.length; i++) {
+    const char = glob[i]
+    if (char === '*') {
+      if (glob[i + 1] === '*') {
+        if (glob[i + 2] === '/') {
+          source += '(?:.*/)?'
+          i += 2
+        } else {
+          source += '.*'
+          i += 1
+        }
+      } else source += '[^/]*'
+    } else if (char === '?') source += '[^/]'
+    else if (char === '{') {
+      if (inBrace) throw new UsageError(`nested "{" is not supported in glob: ${glob}`)
+      const close = glob.indexOf('}', i)
+      if (close === -1) throw new UsageError(`unclosed "{" in glob: ${glob}`)
+      const inner = glob.slice(i + 1, close)
+      if (inner.includes('{')) throw new UsageError(`nested "{" is not supported in glob: ${glob}`)
+      const parts = inner.split(',')
+      if (parts.some(part => part.length === 0)) throw new UsageError(`empty brace alternative in glob: ${glob}`)
+      source += `(?:${parts.map(part => globSource(part, true)).join('|')})`
+      i = close
+    } else if (char === '}') {
+      throw new UsageError(`unmatched "}" in glob: ${glob}`)
+    } else source += char.replace(/[.+^${}()|[\]\\]/gu, '\\$&')
+  }
+  return source
+}
+
+function compileGlob(glob) {
+  return new RegExp(`^${globSource(glob)}$`, 'u')
+}
+
+function validateRelPath(value, what) {
+  if (typeof value !== 'string' || value.length === 0) throw new UsageError(`${what} must be a non-empty path string`)
+  if (isAbsolute(value) || value.startsWith('/') || value.includes('\\')) {
+    throw new UsageError(`${what}: path must be a relative forward-slash path inside --root, got ${JSON.stringify(value)}`)
+  }
+  const rawSegments = value.split('/')
+  if (rawSegments.includes('..')) {
+    throw new UsageError(`${what}: path must stay inside --root, got ${JSON.stringify(value)}`)
+  }
+  const normalized = rawSegments.filter(seg => seg.length > 0 && seg !== '.').join('/')
+  if (normalized.length === 0) throw new UsageError(`${what}: invalid path ${JSON.stringify(value)}`)
+  return normalized
+}
+
 function parsePositiveInt(value, flag) {
   if (value === undefined || !/^[1-9]\d*$/u.test(value)) {
     throw new UsageError(`${flag} requires a positive integer, got ${value === undefined ? 'nothing' : value}`)
@@ -109,26 +173,60 @@ function parsePositiveInt(value, flag) {
 }
 
 function parseArgs(argv) {
-  const options = { root: process.cwd(), dir: '.agents/notes', classes: DEFAULT_CLASSES, warnWords: undefined, base: undefined, allowFrozenChange: false, help: false, version: false }
+  const options = {
+    root: process.cwd(),
+    dir: '.agents/notes',
+    classes: DEFAULT_CLASSES,
+    warnWords: undefined,
+    base: undefined,
+    allowFrozenChange: false,
+    forPaths: [],
+    hasForPaths: false,
+    forBase: undefined,
+    json: false,
+    help: false,
+    version: false,
+  }
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]
     if (arg === '-h' || arg === '--help') options.help = true
     else if (arg === '--version') options.version = true
     else if (arg === '--allow-frozen-change') options.allowFrozenChange = true
+    else if (arg === '--json') options.json = true
     else if (arg === '--warn-words') {
       options.warnWords = parsePositiveInt(argv[++i], '--warn-words')
-    } else if (['--root', '--dir', '--classes', '--base'].includes(arg)) {
+    } else if (arg === '--for-paths') {
+      options.hasForPaths = true
+      let count = 0
+      while (i + 1 < argv.length && !argv[i + 1].startsWith('-')) {
+        options.forPaths.push(validateRelPath(argv[++i], '--for-paths'))
+        count++
+      }
+      if (count === 0) throw new UsageError('--for-paths requires at least one repository-relative path')
+    } else if (['--root', '--dir', '--classes', '--base', '--for-base'].includes(arg)) {
       const value = argv[++i]
       if (value === undefined) throw new UsageError(`${arg} requires a value`)
-      if (arg === '--base' && value.startsWith('-')) throw new UsageError(`--base must name a commit, not an option: ${value}`)
+      if ((arg === '--base' || arg === '--for-base') && value.startsWith('-')) {
+        throw new UsageError(`${arg} must name a commit, not an option: ${value}`)
+      }
       if (arg === '--classes') {
         options.classes = value.split(',').map(item => item.trim()).filter(Boolean)
         if (options.classes.length === 0) throw new UsageError('--classes must name at least one class')
-      } else options[arg.slice(2)] = value
+      } else if (arg === '--for-base') options.forBase = value
+      else options[arg.slice(2)] = value
     } else throw new UsageError(`unknown argument: ${arg}`)
   }
   if (options.allowFrozenChange && options.base === undefined) {
     throw new UsageError('--allow-frozen-change only applies with --base')
+  }
+  if (options.hasForPaths && options.forBase !== undefined) {
+    throw new UsageError('choose one query mode: --for-paths or --for-base')
+  }
+  if ((options.hasForPaths || options.forBase !== undefined) && (options.base !== undefined || options.allowFrozenChange)) {
+    throw new UsageError('--for-paths and --for-base cannot be combined with --base or --allow-frozen-change')
+  }
+  if (options.json && !options.hasForPaths && options.forBase === undefined) {
+    throw new UsageError('--json only applies with --for-paths or --for-base')
   }
   return options
 }
@@ -184,9 +282,10 @@ function proseLines(lines) {
   return result
 }
 
-function checkFormat(text, lifecycle, fail) {
+function checkFormat(text, lifecycle, fileName, fail) {
   const lines = text.split(/\r?\n/u)
-  if (!/^# Agent Note: \S/u.test(lines[0] ?? '')) fail('line 1 must be "# Agent Note: <title>"')
+  const titleMatch = /^# Agent Note: (\S.*)$/u.exec(lines[0] ?? '')
+  if (!titleMatch) fail('line 1 must be "# Agent Note: <title>"')
   if ((lines[1] ?? '') !== '') fail('line 2 must be blank')
   if (!STATUS[lifecycle].test(lines[2] ?? '')) fail(`line 3 must be "${STATUS_TEXT[lifecycle]}" for a note under ${lifecycle}/`)
   if (lifecycle === 'archived') {
@@ -198,12 +297,87 @@ function checkFormat(text, lifecycle, fail) {
     }
   }
 
+  let metaEnd = lifecycle === 'archived' ? 4 : 3
+  const seenMeta = new Set()
+  const touches = []
+  const touchRegexes = []
+  const supersedes = []
+  while (metaEnd < lines.length && lines[metaEnd] !== '') {
+    const line = lines[metaEnd]
+    if (/^##\s/u.test(line)) {
+      fail(`line ${metaEnd + 1}: expected a blank line before "${line.trim()}"`)
+      break
+    }
+    const meta = /^([A-Za-z][A-Za-z0-9 -]*):(.*)$/u.exec(line)
+    if (!meta) {
+      fail(`line ${metaEnd + 1}: unexpected header line before "## Problem" (expected blank line or Touches:/Supersedes:)`)
+      metaEnd++
+      continue
+    }
+    const key = meta[1].trim()
+    const rawValue = meta[2]
+    if (key === 'Touches') {
+      if (seenMeta.has('Touches')) fail(`line ${metaEnd + 1}: duplicate "Touches:" header`)
+      else {
+        seenMeta.add('Touches')
+        const parts = rawValue.split(',').map(item => item.trim())
+        if (rawValue.trim() === '' || parts.some(item => item.length === 0)) {
+          fail(`line ${metaEnd + 1}: "Touches:" requires one or more comma-separated globs or paths`)
+        } else {
+          for (const part of parts) {
+            try {
+              const canonical = validateRelPath(part, 'Touches')
+              const regex = compileGlob(canonical)
+              if (!touches.includes(canonical)) {
+                touches.push(canonical)
+                touchRegexes.push(regex)
+              }
+            } catch (error) {
+              if (error instanceof UsageError) fail(`line ${metaEnd + 1}: ${error.message}`)
+              else throw error
+            }
+          }
+        }
+      }
+    } else if (key === 'Supersedes') {
+      if (seenMeta.has('Supersedes')) fail(`line ${metaEnd + 1}: duplicate "Supersedes:" header`)
+      else {
+        seenMeta.add('Supersedes')
+        const parts = rawValue.split(',').map(item => item.trim())
+        if (rawValue.trim() === '' || parts.some(item => item.length === 0)) {
+          fail(`line ${metaEnd + 1}: "Supersedes:" requires one or more comma-separated primary note filenames`)
+        } else {
+          for (const part of parts) {
+            const match = NOTE_FILE.exec(part)
+            if (!match || match[5]) {
+              fail(`line ${metaEnd + 1}: "Supersedes:" entry "${part}" must be a primary note filename (yyyy-mm-dd-kebab-topic.md)`)
+            } else if (part === fileName) {
+              fail(`line ${metaEnd + 1}: a note cannot supersede itself (${part})`)
+            } else if (!supersedes.includes(part)) {
+              supersedes.push(part)
+            }
+          }
+        }
+      }
+    } else if (key !== 'Status') {
+      fail(`line ${metaEnd + 1}: unrecognized header metadata "${key}:" (supported: Touches, Supersedes)`)
+    }
+    metaEnd++
+  }
+
   const prose = proseLines(lines)
   const statusLines = prose.filter(line => line.text.startsWith('Status:'))
   if (statusLines.length > 1) fail(`only line 3 may start with "Status:" (also found on line ${statusLines[1].number})`)
 
   const headings = prose.filter(line => /^## /u.test(line.text)).map(line => ({ ...line, title: line.text.slice(3).trim() }))
   if (headings.length === 0 || headings[0].title !== 'Problem') fail('the body must open with "## Problem"')
+  else {
+    for (const line of prose) {
+      if (line.number > metaEnd + 1 && line.number < headings[0].number && line.text.trim() !== '') {
+        fail(`line ${line.number}: unexpected text before "## Problem"`)
+      }
+    }
+  }
   const seen = new Set()
   for (const heading of headings) {
     if (seen.has(heading.title)) fail(`duplicate section "## ${heading.title}" on line ${heading.number}`)
@@ -230,6 +404,15 @@ function checkFormat(text, lifecycle, fail) {
     } else if (PLACEHOLDER_ONLY.test(body.join(' '))) {
       fail(`"## ${heading.title}" holds only a placeholder (TODO/TBD); write the content or leave the note in proposed/`)
     }
+  }
+
+  return {
+    title: titleMatch ? titleMatch[1].trim() : '',
+    status: lines[2] ?? '',
+    touches,
+    touchRegexes,
+    supersedes,
+    words: countWords(text),
   }
 }
 
@@ -278,6 +461,79 @@ function listFrozenChanges(root, notesDir, mergeBase) {
   return changes
 }
 
+function collectWorkingTreeChanges(root, ref) {
+  const mergeBase = resolveBase(root, ref)
+  const diffTokens = git(root, ['diff', '--name-status', '--no-ext-diff', '-z', mergeBase]).split('\0')
+  const changed = new Set()
+  for (let i = 0; i < diffTokens.length;) {
+    const status = diffTokens[i++]
+    if (!status) break
+    if (status.startsWith('R') || status.startsWith('C')) {
+      const oldPath = diffTokens[i++]
+      const newPath = diffTokens[i++]
+      if (oldPath) changed.add(oldPath)
+      if (newPath) changed.add(newPath)
+    } else {
+      const path = diffTokens[i++]
+      if (path) changed.add(path)
+    }
+  }
+  const untracked = git(root, ['ls-files', '--others', '--exclude-standard', '-z']).split('\0')
+  for (const path of untracked) {
+    if (path) changed.add(path)
+  }
+  return [...changed].sort()
+}
+
+function checkSupersedes(notesDirLabel, primaryNotes, notesByFilename, errors) {
+  for (const note of primaryNotes) {
+    for (const targetName of note.supersedes) {
+      const target = notesByFilename.get(targetName)
+      if (!target) {
+        errors.push(`${note.relPath}: Supersedes target "${targetName}" not found under ${notesDirLabel}`)
+        continue
+      }
+      if (note.lifecycle === 'implemented' || note.lifecycle === 'archived') {
+        if (target.lifecycle !== 'archived') {
+          errors.push(`${note.relPath}: supersedes ${target.relPath} (still in ${target.lifecycle}/); move ${targetName} to archived/ with "Archived: yyyy-mm-dd" so obsolete decisions leave active memory`)
+        }
+      } else if (note.lifecycle === 'proposed') {
+        if (target.lifecycle !== 'implemented' && target.lifecycle !== 'archived') {
+          errors.push(`${note.relPath}: proposed note cannot supersede ${target.relPath} (${target.lifecycle}/); only implemented/ or archived/ notes can be superseded`)
+        }
+      }
+    }
+  }
+
+  const state = new Map()
+  const stack = []
+  const reportedCycles = new Set()
+  const visit = (note) => {
+    state.set(note.fileName, 1)
+    stack.push(note.fileName)
+    for (const targetName of note.supersedes) {
+      const target = notesByFilename.get(targetName)
+      if (!target) continue
+      const targetState = state.get(target.fileName) ?? 0
+      if (targetState === 1) {
+        const start = stack.indexOf(target.fileName)
+        const cycle = [...stack.slice(start), target.fileName].join(' -> ')
+        if (!reportedCycles.has(cycle)) {
+          reportedCycles.add(cycle)
+          errors.push(`${note.relPath}: Supersedes cycle detected: ${cycle}`)
+        }
+      } else if (targetState === 0) {
+        visit(target)
+      }
+    }
+    stack.pop()
+    state.set(note.fileName, 2)
+  }
+  for (const note of primaryNotes) {
+    if ((state.get(note.fileName) ?? 0) === 0 && note.supersedes.length > 0) visit(note)
+  }
+}
+
 function main() {
   const options = parseArgs(process.argv.slice(2))
   if (options.help) {
@@ -296,8 +552,11 @@ function main() {
   const classes = new Set(options.classes)
   const errors = []
   const warnings = []
+  const primaryNotes = []
+  const notesByFilename = new Map()
   let noteCount = 0
-  const label = path => relative(root, path)
+  const label = path => relative(root, path).split(sep).join('/')
+  const notesDirLabel = label(notesDir) || '.'
 
   const walkIndex = dir => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -333,6 +592,7 @@ function main() {
         errors.push(`${label(classPath)}: unknown class folder; expected one of ${[...classes].join(', ')} (extend --classes and your notes README together)`)
         continue
       }
+      const className = second.name
       const files = readdirSync(classPath, { withFileTypes: true })
       const names = new Set(files.map(file => file.name))
       for (const file of files) {
@@ -369,10 +629,21 @@ function main() {
           continue
         }
         noteCount++
-        checkFormat(text, lifecycle, message => errors.push(`${label(path)}: ${message}`))
+        const relPath = label(path)
+        const meta = checkFormat(text, lifecycle, file.name, message => errors.push(`${relPath}: ${message}`))
+        const record = { fileName: file.name, relPath, lifecycle, className, ...meta }
+        primaryNotes.push(record)
+        const existing = notesByFilename.get(file.name)
+        if (existing) {
+          errors.push(`${relPath}: duplicate primary note filename "${file.name}" (also at ${existing.relPath})`)
+        } else {
+          notesByFilename.set(file.name, record)
+        }
       }
     }
   }
+
+  checkSupersedes(notesDirLabel, primaryNotes, notesByFilename, errors)
 
   if (options.base !== undefined) {
     const mergeBase = resolveBase(root, options.base)
@@ -398,7 +669,62 @@ function main() {
     for (const error of errors) console.error(`  ${error}`)
     return 1
   }
-  console.log(`verify-agent-notes: ${noteCount} note(s) valid under ${label(notesDir) || '.'}.`)
+
+  if (options.hasForPaths || options.forBase !== undefined) {
+    const mode = options.forBase !== undefined ? 'for-base' : 'for-paths'
+    const targetPaths = options.forBase !== undefined
+      ? collectWorkingTreeChanges(root, options.forBase)
+      : [...new Set(options.forPaths)].sort()
+    const activeNotes = primaryNotes.filter(note => ACTIVE_LIFECYCLES.has(note.lifecycle))
+    const pendingBy = new Map()
+    for (const note of activeNotes) {
+      if (note.lifecycle !== 'proposed') continue
+      for (const targetName of note.supersedes) {
+        const list = pendingBy.get(targetName) ?? []
+        list.push(note.relPath)
+        pendingBy.set(targetName, list)
+      }
+    }
+    const matchedNotes = activeNotes
+      .filter(note => note.touchRegexes.length > 0)
+      .map((note) => {
+        const matchedPaths = targetPaths.filter(p => note.touchRegexes.some(re => re.test(p)))
+        if (matchedPaths.length === 0) return null
+        const pendingList = pendingBy.get(note.fileName)
+        return {
+          path: note.relPath,
+          lifecycle: note.lifecycle,
+          class: note.className,
+          title: note.title,
+          status: note.status,
+          words: note.words,
+          matchedPaths,
+          touches: note.touches,
+          supersedes: note.supersedes,
+          pendingSupersessionBy: pendingList ? [...pendingList].sort().join(', ') : null,
+        }
+      })
+      .filter(Boolean)
+      .sort((a, b) => (LIFECYCLE_ORDER[a.lifecycle] - LIFECYCLE_ORDER[b.lifecycle]) || a.path.localeCompare(b.path))
+    const totalWords = matchedNotes.reduce((sum, note) => sum + note.words, 0)
+    const untaggedActiveNotes = activeNotes.filter(note => note.touches.length === 0).length
+    if (options.json) {
+      console.log(JSON.stringify({ mode, targetPaths, totalWords, untaggedActiveNotes, matchedNotes }, null, 2))
+    } else {
+      console.log(`verify-agent-notes (${mode}): ${matchedNotes.length} active note(s) matched (${totalWords} word(s))`)
+      if (targetPaths.length === 0) console.log('No working-tree changes relative to merge-base.')
+      for (const note of matchedNotes) {
+        const pending = note.pendingSupersessionBy ? ` [pendingSupersessionBy: ${note.pendingSupersessionBy}]` : ''
+        console.log(`  [${note.lifecycle}/${note.class}] ${note.path} — ${note.title} (${note.words} words; matched: ${note.matchedPaths.join(', ')})${pending}`)
+      }
+      if (untaggedActiveNotes > 0) {
+        console.log(`note: ${untaggedActiveNotes} active note(s) lack Touches:; also search untagged decisions with rg -l -i "<term>" .agents/notes/{implemented,rejected,proposed} | xargs head -n 3`)
+      }
+    }
+    return 0
+  }
+
+  console.log(`verify-agent-notes: ${noteCount} note(s) valid under ${notesDirLabel}.`)
   return 0
 }
 

@@ -25,8 +25,8 @@ import {
 const SCRIPT_NAMES = ['verify-doc-budgets.mjs', 'verify-agent-notes.mjs', 'ratchet-baseline.mjs', 'verify-md-links.mjs']
 const CORE_SCRIPTS = [...SCRIPT_NAMES, 'verify-governance-tree.mjs', 'sync-governance.mjs']
 const ALL_SCRIPTS = [
-  ...CORE_SCRIPTS.map(script => ({ dir: SCRIPTS, script, skill: 'sustainable-engineering', version: '1.4.0' })),
-  { dir: STEWARD_SCRIPTS, script: 'docs-context.mjs', skill: 'doc-stewardship', version: '1.2.0' },
+  ...CORE_SCRIPTS.map(script => ({ dir: SCRIPTS, script, skill: 'sustainable-engineering', version: '1.5.0' })),
+  { dir: STEWARD_SCRIPTS, script: 'docs-context.mjs', skill: 'doc-stewardship', version: '1.3.0' },
   { dir: UNSLOP_SCRIPTS, script: 'verify-diff-hygiene.mjs', skill: 'unslop', version: '1.2.0' },
   { dir: REVIEW_SCRIPTS, script: 'verify-review-proof.mjs', skill: 'adversarial-review', version: '1.2.0' },
 ]
@@ -53,9 +53,10 @@ describe('every script', () => {
     })
   }
 
-  it('keeps globSource byte-identical across all 6 glob-using scripts', () => {
+  it('keeps globSource byte-identical across all 7 glob-using scripts', () => {
     const globScripts = [
       join(SCRIPTS, 'verify-doc-budgets.mjs'),
+      join(SCRIPTS, 'verify-agent-notes.mjs'),
       join(SCRIPTS, 'verify-md-links.mjs'),
       join(SCRIPTS, 'ratchet-baseline.mjs'),
       join(SCRIPTS, 'verify-governance-tree.mjs'),

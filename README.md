@@ -106,12 +106,12 @@ verify-diff-hygiene failed (1 blocking finding(s)):
 | 脚本 | 守住什么 | 关键防绕过 |
 |---|---|---|
 | [`verify-doc-budgets.mjs`](skills/sustainable-engineering/scripts/verify-doc-budgets.mjs) | 字数上限（glob 与 CJK） | `--base` 禁抬上限与放宽覆盖 |
-| [`verify-agent-notes.mjs`](skills/sustainable-engineering/scripts/verify-agent-notes.mjs) | 路径、状态、必填节、禁索引 | `--base` 冻归档/否决（可破例） |
+| [`verify-agent-notes.mjs`](skills/sustainable-engineering/scripts/verify-agent-notes.mjs) | 路径、状态、`Touches:`/`Supersedes:`、`--for-paths` | 替代旧笔记须归档、`--base` 冻历史 |
 | [`ratchet-baseline.mjs`](skills/sustainable-engineering/scripts/ratchet-baseline.mjs) | 冻旧债、`match` 与 `--sarif` | `--base` 防放宽、`--carry-existing` |
 | [`verify-md-links.mjs`](skills/sustainable-engineering/scripts/verify-md-links.mjs) | 相对链接与 CJK 锚点 | 默认跳过模板、严查 glob |
-| [`verify-governance-tree.mjs`](skills/sustainable-engineering/scripts/verify-governance-tree.mjs) | 委托、复盘、`--append-only`、双语 | 禁软链与重复规则、新依赖必记 |
+| [`verify-governance-tree.mjs`](skills/sustainable-engineering/scripts/verify-governance-tree.mjs) | 委托、活引用(`--check-refs`)、复盘、双语 | 禁软链/过期路径/缺脚本与参数 |
 | [`sync-governance.mjs`](skills/sustainable-engineering/scripts/sync-governance.mjs) | 脚本版本/SHA-256 巡检 | `--check` 查漂移、`--apply` 升级 |
-| [`docs-context.mjs`](skills/doc-stewardship/scripts/docs-context.mjs) | 路径→文档切片路由 | 分片合并，不伪造同步绿灯 |
+| [`docs-context.mjs`](skills/doc-stewardship/scripts/docs-context.mjs) | 路由、`#锚点` 切片、`coupled`、工作集预算 | 查锚点与耦合集、超字数阻断 |
 | [`verify-diff-hygiene.mjs`](skills/unslop/scripts/verify-diff-hygiene.mjs) | 拦抑制符、横幅与裸标记 | 避开字符串/正则、快照验净 |
 | [`verify-review-proof.mjs`](skills/adversarial-review/scripts/verify-review-proof.mjs) | 校 `file:line` 并实跑复现 | 失败剔除、变动工作区即红 |
 
@@ -198,7 +198,7 @@ node "$S/ratchet-baseline.mjs" --root . --help
 
 按自身规则维护（[AGENTS.md](AGENTS.md)、[.agents/notes/](.agents/notes/README.md)）：
 
-- **192 项并行正/反向对照、契约一致性与隔离测试**（Node 24 CI）
+- **197 项并行正/反向对照、契约一致性与隔离测试**（Node 24 CI）
 - **Claude Code / Codex / Antigravity 三方对抗评审通过**
 
 ---

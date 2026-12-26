@@ -1,6 +1,7 @@
 # Agent Note: Ship doc-stewardship as an independent companion skill alongside sustainable-engineering
 
 Status: implemented
+Touches: skills/sustainable-engineering/SKILL.md, skills/doc-stewardship/**, .claude-plugin/marketplace.json, .github/doc-budgets.manifest.json
 
 ## Problem
 

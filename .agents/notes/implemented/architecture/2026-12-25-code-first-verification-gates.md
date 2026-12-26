@@ -1,6 +1,7 @@
 # Agent Note: Replace prompt-only checks with standalone deterministic gates across all four skills
 
 Status: implemented
+Touches: skills/*/scripts/*.mjs, tests/**, .github/workflows/verify.yml, .claude-plugin/marketplace.json
 
 ## Problem
 

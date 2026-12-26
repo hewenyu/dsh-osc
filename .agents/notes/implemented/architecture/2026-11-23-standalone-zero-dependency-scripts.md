@@ -1,6 +1,7 @@
 # Agent Note: Ship governance tools as standalone zero-dependency Node scripts
 
 Status: implemented
+Touches: skills/*/scripts/*.mjs, tests/contracts.test.mjs
 
 ## Problem
 

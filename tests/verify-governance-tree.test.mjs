@@ -201,4 +201,57 @@ describe('verify-governance-tree', () => {
     assert.equal(run('verify-governance-tree.mjs', ['--check-change-face'], dir).code, 2)
     assert.equal(run('verify-governance-tree.mjs', ['--base', 'HEAD', '--min-move-similarity', '90'], dir).code, 2)
   })
+
+  it('checks live path, glob, script, flag, and package.json script references in AGENTS.md and --check-refs targets', (t) => {
+    const dir = sandbox(t)
+    write(dir, 'package.json', JSON.stringify({ name: 'demo', scripts: { build: 'echo ok' } }, null, 2))
+    write(dir, 'scripts/check.mjs', 'const flag = "--strict"\nconsole.log(flag)\n')
+    write(dir, 'src/sub/app.ts', 'export const ok = true\n')
+    write(dir, 'tests/app.test.mjs', 'export {}\n')
+    write(dir, 'docs/guide.md', '# Guide\n\nSee `src/sub/app.ts:1`, `scripts/check.mjs`, and [postmortem](postmortem/2026-01-10-old.md).\n')
+    write(dir, 'docs/postmortem/2026-01-10-old.md', VALID_POSTMORTEM.replaceAll('worker.test.mjs', 'app.test.mjs').replace('Shutdown exited before draining queued events.', 'Shutdown exited in `src/deleted/file.ts` before draining queued events.'))
+    write(dir, 'AGENTS.md', [
+      '# Root',
+      '',
+      'Run `npm run build`, `node scripts/check.mjs --strict`, and check `src/sub/`, `src/sub/app.ts:1`, `tests/*.test.mjs`, and `docs/guide.md`.',
+      '',
+      '```sh',
+      'node scripts/check.mjs --strict',
+      'npm run build',
+      '```',
+      '',
+      'Ignore placeholder `src/<name>.ts`, external `github.com/org/repo.git`, and postmortem history.',
+      '',
+    ].join('\n'))
+    write(dir, 'CLAUDE.md', '@AGENTS.md\n')
+
+    const ok = run('verify-governance-tree.mjs', ['--check-refs', 'docs/**/*.md'], dir)
+    assert.equal(ok.code, 0, ok.err)
+
+    write(dir, 'AGENTS.md', [
+      '# Root',
+      '',
+      'Stale file `src/sub/deleted.ts:10`, stale dir `packages/removed/`, stale glob `src/*.nonexistent.ts`.',
+      '',
+      '```sh',
+      'node scripts/missing.mjs',
+      'node scripts/check.mjs --removed-flag',
+      'npm run old-script',
+      '```',
+      '',
+    ].join('\n'))
+    const stale = run('verify-governance-tree.mjs', [], dir)
+    assert.equal(stale.code, 1)
+    assert.match(stale.err, /missing path "src\/sub\/deleted\.ts"/u)
+    assert.match(stale.err, /missing directory "packages\/removed\/"/u)
+    assert.match(stale.err, /matches zero files/u)
+    assert.match(stale.err, /missing script "scripts\/missing\.mjs"/u)
+    assert.match(stale.err, /unknown flag "--removed-flag"/u)
+    assert.match(stale.err, /missing package\.json script "old-script"/u)
+
+    assert.equal(run('verify-governance-tree.mjs', ['--no-ref-check'], dir).code, 0)
+    assert.equal(run('verify-governance-tree.mjs', ['--no-ref-check', '--check-refs', 'docs/guide.md'], dir).code, 2)
+    assert.equal(run('verify-governance-tree.mjs', ['--check-refs', 'docs/nope.md'], dir).code, 2)
+    assert.equal(run('verify-governance-tree.mjs', ['--check-refs', 'docs/*.nope'], dir).code, 2)
+  })
 })

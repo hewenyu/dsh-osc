@@ -1,6 +1,7 @@
 {
   "//": "Starter ownership manifest (v1) for docs-context.mjs. Copy to scripts/governance/docs-ownership.manifest.json, or split into package fragments loaded via repeatable --manifest globs. All paths are relative to the repository root.",
   "version": 1,
+  "maxContextWords": 4000,
   "roles": {
     "doc-steward": [
       "docs/AGENTS.md"
@@ -20,8 +21,11 @@
       "docs": [
         "docs/cli.md"
       ],
+      "coupled": [
+        "cmd/server/main.go"
+      ],
       "read": [
-        "docs/architecture.md"
+        "docs/architecture.md#architecture"
       ]
     },
     {
@@ -35,7 +39,7 @@
         "**/*.test.ts"
       ],
       "docs": [
-        "docs/architecture.md"
+        "docs/architecture.md#architecture"
       ]
     }
   ]

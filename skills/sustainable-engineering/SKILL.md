@@ -51,12 +51,12 @@ Use when a repository lacks `AGENTS.md`, or has one that grew into a wall. Most 
 
 ## Workflow B: ship a non-trivial change without adding entropy
 
-1. **Load context.** Read root and subtree `AGENTS.md`. Search notes: `rg -l -i "<term>" .agents/notes/{implemented,rejected,proposed} | xargs head -n 3`, then open matches. Never re-propose a rejected option without stronger evidence.
+1. **Load context.** Read root and subtree `AGENTS.md` (when prose disagrees with live tested code, follow the code and report each conflict). Query notes via `verify-agent-notes.mjs --for-paths <path>...` (plus `rg -l -i "<term>" .agents/notes/{implemented,rejected,proposed} | xargs head -n 3` for untagged notes). Never re-propose a rejected option without stronger evidence.
 2. **Decide where it lives.** Register new behavior at an existing extension point; give state one named owner. Open or update a note for new seams, format versions, or dependencies.
 3. **Separate faces.** Land moves, renames, and formatting separately from behavior (`--check-change-face` checks renames).
 4. **Write evidence first where possible.** Sharpen ambiguous goals into observable entry-path outcomes; mock only network, clock, or model boundaries.
 5. **Implement.** Prefer clear names and types over comments; after two failed fixes on the same gate, test their shared premise before a third.
-6. **Update in the same change:** module README or `docs/`, the owning note (move `proposed/` to `implemented/` in present tense once shipped), and `AGENTS.md` if a standing rule changed.
+6. **Update in the same change:** module README or `docs/`, the owning note (move `proposed/` to `implemented/` in present tense once shipped; archive any note listed in `Supersedes:`), and `AGENTS.md` if a standing rule changed.
 7. **Verify narrowly, report honestly.** Run focused tests plus governance scripts; prove each new guard fails on an invalid case; report only commands actually run. CI owns the exhaustive matrix.
 
 ## Workflow C: review a change or audit a repository
@@ -79,10 +79,10 @@ Zero-dependency Node.js (>= 24) scripts. Run from `scripts/` with `--root <repo>
 | Script | Enforces |
 |---|---|
 | [verify-doc-budgets.mjs](scripts/verify-doc-budgets.mjs) | Word ceilings (exact & glob defaults, CJK-aware); `--base` guards ceilings |
-| [verify-agent-notes.mjs](scripts/verify-agent-notes.mjs) | Note paths, status, non-empty sections, no index, `--warn-words`; `--base` freezes `archived/` and `rejected/` (`--allow-frozen-change` override) |
+| [verify-agent-notes.mjs](scripts/verify-agent-notes.mjs) | Note paths, status, `Touches:`/`Supersedes:` eviction, `--for-paths`/`--for-base`, no index, `--warn-words`; `--base` freezes `archived/`/`rejected/` |
 | [ratchet-baseline.mjs](scripts/ratchet-baseline.mjs) | Fingerprinted baseline (`line`/`match`), `--findings`, `--sarif` (`sourceRule`); `--base` blocks loosening (`--allow-loosening` override); `--prune --base --carry-existing` |
 | [verify-md-links.mjs](scripts/verify-md-links.mjs) | Relative Markdown links and heading anchors (default-skips packaged starter templates) |
-| [verify-governance-tree.mjs](scripts/verify-governance-tree.mjs) | `AGENTS.md`/`CLAUDE.md` delegation, postmortems, `--append-only`, `--bilingual`, dep-note coupling, `--check-change-face` |
+| [verify-governance-tree.mjs](scripts/verify-governance-tree.mjs) | `AGENTS.md`/`CLAUDE.md` delegation, live path/script/flag ref checks (`--check-refs`), postmortems, `--append-only`, `--bilingual`, dep notes, `--check-change-face` |
 | [sync-governance.mjs](scripts/sync-governance.mjs) | Detects version/SHA-256 drift (`--check`) and upgrades (`--apply`) vendored `scripts/governance/` copies |
 
 Templates in [templates/](templates/): root and docs `AGENTS.md`, notes README, note lifecycles, postmortem, budget manifest, ratchet config, hooks, CI workflow, CODEOWNERS, PR template. Optional companion skills: `doc-stewardship`, `unslop`, and `adversarial-review`.

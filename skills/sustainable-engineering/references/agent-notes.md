@@ -39,7 +39,12 @@ Updating the owning note satisfies the rule. Never create a second note for the 
 
 ## Format
 
-Line 1 is `# Agent Note: <title>`, line 2 is blank, line 3 is the status, and the body opens with `## Problem` written so it stands without the solution. Headings and the Status line stay in English so the verifier can read them; section bodies may use any language. Every required section needs visible content: an HTML comment or a bare `TODO`/`TBD` fails.
+Line 1 is `# Agent Note: <title>`, line 2 blank, line 3 the status, then optional header lines before the blank line preceding `## Problem`:
+
+- `Touches: <glob, ...>` — repository-relative paths/globs governed by this decision.
+- `Supersedes: <yyyy-mm-dd-topic.md, ...>` — primary note filenames replaced by this decision.
+
+Headings, Status, and header keys stay in English; section bodies may use any language. Every required section needs visible content (HTML comments or bare `TODO`/`TBD` fail).
 
 | Lifecycle | Status line | Required sections |
 |---|---|---|
@@ -48,45 +53,43 @@ Line 1 is `# Agent Note: <title>`, line 2 is blank, line 3 is the status, and th
 | rejected | `Status: rejected — <one-line reason>` | Problem, Proposal, Alternatives considered |
 | archived | `Status: implemented` + `Archived: yyyy-mm-dd` | as implemented, frozen |
 
-Templates: [proposed](../templates/agent-note-proposed.md), [implemented](../templates/agent-note-implemented.md), [rejected](../templates/agent-note-rejected.md). [`verify-agent-notes.mjs`](../scripts/verify-agent-notes.mjs) enforces all of the above.
+Templates: [proposed](../templates/agent-note-proposed.md), [implemented](../templates/agent-note-implemented.md), [rejected](../templates/agent-note-rejected.md). [`verify-agent-notes.mjs`](../scripts/verify-agent-notes.mjs) enforces layout, metadata, supersession eviction, and cycles.
 
 ### Alternatives considered is mandatory
 
-Each genuine alternative gets one bold-led line and why it lost. Decisions without what they beat invite re-litigation. Never invent alternatives: if none existed, record the status quo and why it fell short.
+Each genuine alternative gets one bold-led line stating why it lost. Never invent alternatives: if none existed, record the status quo and why it fell short.
 
 ### Status lines carry no dates
 
-The filename holds the proposal date; Git holds the rest. Only `rejected` carries status text, because the verdict is what readers need.
+The filename holds the proposal date; Git holds the rest. Only `rejected` carries verdict text.
 
 ## Lifecycle transitions
 
 | Transition | What changes |
 |---|---|
-| proposed → implemented | Move the file. Set `Status: implemented`. Rewrite `## Proposal` as a present-tense `## Decision` describing what shipped. Fold Acceptance criteria and Risks into `## Consequences` or a present-tense `## Verification`. Delete plans. |
-| proposed → rejected | Move the file. Add the reason to the Status line. Change nothing else; the proposal is frozen, and `--base` fails later edits. |
-| implemented, facts drift | Update paths, names, defaults, and mechanisms in place in the same change that moves them. No change-history paragraphs. |
-| implemented, decision reversed | Write a new note; cross-link both. Never edit a note into a different decision. |
-| implemented → archived | When complete and unlikely to guide future work but historically valuable: move unchanged, add `Archived: yyyy-mm-dd` below Status, and freeze. `verify-agent-notes --base <ref>` fails later edits or deletions (`--allow-frozen-change` waives only under reviewed `governance-override` PRs). |
-| rejected, no longer tempting | Delete it. A rejected note earns its place only while it prevents a plausible mistake. |
+| proposed → implemented | Move file. Set `Status: implemented`. Rewrite `## Proposal` as present-tense `## Decision`. Fold criteria/risks into `## Consequences` or `## Verification`. Delete plans. |
+| proposed → rejected | Move file. Add reason to Status. Change nothing else (`--base` freezes edits). |
+| implemented, facts drift | Update paths, names, and defaults in place; no change-history paragraphs. |
+| implemented, reversed | Write a new note with `Supersedes: <old-file>`, cross-link both, and move the old note to `archived/` in the same change. CI fails until the old note leaves `implemented/`. |
+| implemented → archived | When complete and inactive: move unchanged, add `Archived: yyyy-mm-dd` on line 4, freeze (`--base`; `--allow-frozen-change` waives under reviewed override PRs). |
+| rejected, obsolete | Delete it once the mistake is no longer tempting. |
 
-Plan language ("should", "will", `## Plan`, `## Migration plan`, `## Acceptance criteria`) in an implemented note means the proposed → implemented rewrite was skipped; the verifier rejects those headings.
+Plan language (`## Plan`, `## Migration plan`, `## Acceptance criteria`) in shipped notes fails verification.
 
 ### Multi-PR decisions and bounded size
 
-A note records one decision, not one pull request or a task tracker. A large proposal may ship across several small PRs: keep it in `proposed/` until its stated acceptance criteria ship, update `docs/` for each merged slice's live behavior, and skip extra notes unless a slice makes a separate lasting decision (which links the proposal). Keep PR tables, checklists, and refactor logs in the issue tracker. If a shipped scope narrows, review that change explicitly, move the shipped decision to `implemented/`, and record dropped scope in `## Alternatives considered` or a separate `rejected/` note.
-
-Bound note growth with `verify-agent-notes.mjs --warn-words <n>` for early warnings on live notes (`proposed/`, `implemented/`), and glob ceilings in [`verify-doc-budgets.mjs`](../scripts/verify-doc-budgets.mjs) (with exact exceptions for legacy brownfield notes) for hard caps that leave frozen `archived/` and `rejected/` untouched.
+One note records one decision, not a PR log. Keep multi-PR work in `proposed/` until its acceptance criteria ship, updating `docs/` per merged slice. Track checklists in the issue tracker. Bound growth with `--warn-words <n>` on live notes and glob ceilings in [`verify-doc-budgets.mjs`](../scripts/verify-doc-budgets.mjs).
 
 ### Consolidation
 
-A superseded implemented note may merge into its current owner only when the owner keeps every unique rationale, alternative, consequence, and verification, and inbound links are repaired. Partial supersession keeps both notes cross-linked.
+Merge a superseded implemented note only when the owner keeps every unique rationale, alternative, consequence, and verification, and inbound links are repaired.
 
 ## Workflow inside a change
 
-1. Search live lifecycles before designing (`rg -l -i "<term>" .agents/notes/{implemented,rejected,proposed} | xargs head -n 3`); open matches and never re-propose a rejected option without stronger evidence. Answer "why was X built this way?" from notes, commits, and PR records — never by guessing from code — marking inferences and unanswered gaps explicitly.
-2. Open a `proposed/` note for substantial work and review it before building.
-3. Move it to `implemented/` in present tense once its stated scope ships, and link it from the `AGENTS.md` rule or module README that states the resulting rule.
+1. Project active decisions first: `verify-agent-notes.mjs --for-paths <path>...` (or `--for-base <ref>`). Fall back to `rg -l -i "<term>" .agents/notes/{implemented,rejected,proposed} | xargs head -n 3` for untagged notes. Never re-propose a rejected option without stronger evidence. Answer "why" from notes and commits, never by guessing.
+2. Open a `proposed/` note for substantial work (with `Touches:`, plus `Supersedes:` when replacing an active note).
+3. Move it to `implemented/` in present tense once shipped, evicting any superseded note to `archived/`, and link it from the owning `AGENTS.md` rule or README.
 
 ## Provenance
 
-[DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) `.agents/notes/README.md`, `.agents/notes/implemented/AGENTS.md`, and `scripts/verify-agent-note-format.ts` (over a thousand bilingual notes without an index), complemented by rationale-from-record rules adapted from [pstack](https://github.com/cursor/plugins/tree/main/pstack).
+[DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) `.agents/notes/` conventions and `scripts/verify-agent-note-format.ts`, complemented by rationale-from-record rules from [pstack](https://github.com/cursor/plugins/tree/main/pstack).

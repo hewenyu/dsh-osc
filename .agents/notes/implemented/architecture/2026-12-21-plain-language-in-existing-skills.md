@@ -1,6 +1,7 @@
 # Agent Note: Integrate plain-human briefings and anti-calque localization into existing skills
 
 Status: implemented
+Touches: skills/unslop/**, skills/doc-stewardship/**, skills/sustainable-engineering/SKILL.md, skills/sustainable-engineering/templates/AGENTS.md, AGENTS.md
 
 ## Problem
 

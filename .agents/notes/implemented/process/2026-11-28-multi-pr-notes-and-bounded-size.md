@@ -1,6 +1,7 @@
 # Agent Note: Keep multi-PR proposals in proposed/ and enforce note hard caps through glob budgets
 
 Status: implemented
+Touches: skills/sustainable-engineering/scripts/verify-agent-notes.mjs, skills/sustainable-engineering/references/agent-notes.md, .github/doc-budgets.manifest.json, tests/verify-agent-notes.test.mjs
 
 ## Problem
 
