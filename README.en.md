@@ -41,7 +41,7 @@ npx skills add hewenyu/dsh-osc -g       # Install globally
 /plugin install doc-stewardship@dsh-osc           # Optional: small-model doc sync & path routing
 /plugin install unslop@dsh-osc                    # Optional: plain briefings, anti-calque prose & comment cleanup
 /plugin install adversarial-review@dsh-osc        # Optional: read-only breaker & blast-radius proof
-/plugin install acceptance-gate@dsh-osc           # Optional: pre-delivery acceptance & full retrospective
+/plugin install acceptance-gate@dsh-osc           # Optional: acceptance and session reconciliation
 ```
 
 **Codex & Antigravity (direct clone)**
@@ -66,7 +66,9 @@ DEST=~/.agents/skills             # Codex user global; use ~/.gemini/config/skil
 | [`doc-stewardship`](skills/doc-stewardship/SKILL.md) | Syncing docs after small PRs or pruning hot docs | `docs-context.mjs` minimal context routing, incremental sync, responsibility-based doc splitting |
 | [`unslop`](skills/unslop/SKILL.md) | Explaining changes in plain words, fixing calques, or cleaning a PR | Plain human briefings, anti-calque localization, reshape confusing code, route contracts/why, strip AI filler |
 | [`adversarial-review`](skills/adversarial-review/SKILL.md) | Stress-testing a PR or design before merge | Plain-verdict read-only interrogation (only executed proofs survive) + beyond-`grep` blast-radius proof |
-| [`acceptance-gate`](skills/acceptance-gate/SKILL.md) | Before claiming "done" or reviewing rework | 1:1 requirement commands, `pipefail`, negative controls, coupled paths, regression freeze, full retrospective |
+| [`acceptance-gate`](skills/acceptance-gate/SKILL.md) | Session start, handoff or rework | Read prior checks from Git, verify failure reasons, sign-offs and session IDs |
+
+This repository commits its [acceptance rules](.github/acceptance.json) to Git. Read them at session start. Before delivery, run `node skills/acceptance-gate/scripts/verify-acceptance.mjs --project --base origin/master` in a clean checkout. Only `ready: true` indicates project acceptance. Retrospectives compare two inventories and keep transcripts local.
 
 ---
 
@@ -116,7 +118,7 @@ verify-diff-hygiene failed (1 blocking finding(s)):
 | [`docs-context.mjs`](skills/doc-stewardship/scripts/docs-context.mjs) | Path routing, `#anchor` slices, `coupled` contracts, working-set word budgets | Verifies anchors, counts CJK words, enforces `maxContextWords` |
 | [`verify-diff-hygiene.mjs`](skills/unslop/scripts/verify-diff-hygiene.mjs) | Blocks new `@ts-ignore`, unexplained suppressions, banners, unlinked markers | String/regex-aware lexer + `--snapshot`/`--verify-clean` |
 | [`verify-review-proof.mjs`](skills/adversarial-review/scripts/verify-review-proof.mjs) | Verifies cited `file:line` and executes claims in isolated `TMPDIR` | Drops refuted claims; symlink-safe snapshot guard |
-| [`verify-acceptance.mjs`](skills/acceptance-gate/scripts/verify-acceptance.mjs) | Enforces acceptance matrix, regression freeze, and full retrospective | `pipefail`, failing negatives, `--base` coupled parity |
+| [`verify-acceptance.mjs`](skills/acceptance-gate/scripts/verify-acceptance.mjs) | Replays acceptance and regression checks across sessions | `--record` saves checks, `--project --base` rejects omitted or rewritten rules |
 
 All scripts support `--help` and `--version`, with uniform exit codes: `0` pass, `1` violation, `2` usage/config error.
 
@@ -152,7 +154,7 @@ See [adoption-ladder.md](skills/sustainable-engineering/references/adoption-ladd
 
 ## 🧪 Dogfooded & Tri-Agent Verified
 
-This repository maintains itself with its own rules ([AGENTS.md](AGENTS.md), [.agents/notes/](.agents/notes/README.md)), ships **215 parallel positive, negative-control, contract-parity, and isolation tests** verified on Node 24 in CI, and was stress-tested independently by **Claude Code**, **Codex**, and **Antigravity**.
+This repository maintains itself with its own rules ([AGENTS.md](AGENTS.md), [.agents/notes/](.agents/notes/README.md)), ships **parallel positive, negative-control, contract-parity, and isolation tests** verified on Node 24 in CI, and was stress-tested independently by **Claude Code**, **Codex**, and **Antigravity**.
 
 ## 🤝 Contributing
 

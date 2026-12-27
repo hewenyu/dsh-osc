@@ -57,7 +57,7 @@ Use when a repo lacks `AGENTS.md` or has a wall of rules. Put standing behavior 
 4. **Evidence first.** Sharpen goals into observable entry-path outcomes; mock only network, clock, or model boundaries.
 5. **Implement.** Prefer clear names and types over comments; after two failed fixes on one gate, question their shared premise.
 6. **Update together:** module README or `docs/`, owning note (`proposed/` → `implemented/` when shipped; archive `Supersedes:` targets), and `AGENTS.md` if a standing rule changed.
-7. **Verify narrowly, report honestly.** Run focused tests and gates; prove new guards reject invalid cases; report only commands actually run.
+7. **Verify narrowly, report honestly.** Run focused tests and gates. Prove guards reject invalid cases for the expected reason. Where `acceptance-gate` is installed, read the committed requirements before work, register new counterexamples and run the project gate before handoff. Report only commands actually run.
 
 ## Workflow C: review a change or audit a repository
 

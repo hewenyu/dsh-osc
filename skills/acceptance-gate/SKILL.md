@@ -1,70 +1,57 @@
 ---
 name: acceptance-gate
 description: >-
-  Use before claiming a task or PR is done ("验收", "self-check before sign-off",
-  "definition of done") or when running a retrospective over AI agent sessions and
-  multi-round PR rework ("复盘", "why did acceptance block", "turn rework into gates").
-  Enforces 1:1 requirement-to-command proof, negative controls, coupled-file parity,
-  prior-round regression freeze, honest manual/visual sign-off gates, and 100%-coverage
-  session retrospectives via verify-acceptance.mjs. Independently installable skill.
+  Use at the start of a new session in an adopted project, before claiming a task
+  or PR is done ("验收", "definition of done"), and after rework or multi-agent
+  session reviews ("复盘"). Record requirements and counterexamples in Git,
+  replay previous failures, require diagnostic negative controls and reconcile
+  retrospective records with an independent session inventory.
 ---
 
-# Acceptance Gate: Pre-Delivery Proof and Session Retrospective
+# Acceptance Gate
 
-Most acceptance failures happen **after** unit tests and linters turn green: coupled files drift, fixes break earlier rounds, mocks hide real failures, OS symlinks diverge from Linux CI, or visual checks get disguised as passing commands. This skill closes that gap from two directions: a strict self-acceptance gate before claiming "done", and a full-coverage retrospective loop that turns recurring rework into permanent checks.
+A new session should be able to reproduce an earlier failure without the previous conversation. Keep the executable checks in the project and run them on a clean checkout. This skill uses one standalone [Node.js 24+ script](scripts/verify-acceptance.mjs). All examples run from the target repository root. Set `GATE` to the absolute path to the installed script or the project's reviewed copy.
 
-## Hard rules
+## Start every session
 
-1. **Map every requirement 1:1 to evidence.** Never summarize "looks good" or drop an awkward requirement silently.
-2. **Prove guards fail.** A passing command proves nothing without a failing negative control (`negativeCommand`) when adding tests, checks, or boundary guards.
-3. **Never let pipes mask exit codes.** Run verification with `pipefail` (`verify-acceptance.mjs` probes a `pipefail`-capable POSIX shell such as `bash -e -o pipefail -c`).
-4. **Separate objective checks from manual sign-off.** Visual quality, UX feel, real-device behavior, story pacing, and external account gates belong in `manual_gate` — never fake them with exit code `0`.
-5. **Audit 100% of sessions in retrospectives.** Sampling skips hide the worst rework chains; `verify-acceptance.mjs --retro` exits `1` on undercount (`sessionsReviewed < sessionsTotal`) and `2` on overcount (`sessionsReviewed > sessionsTotal`).
-6. **Keep repositories untouched during verification.** Run probes with isolated external `TMPDIR` and verify worktree snapshot parity before and after.
+1. Read the project's `AGENTS.md` and `.github/acceptance.json`. Identify relevant requirements, open blockers, waivers and earlier counterexamples before proposing a fix.
+2. Confirm the target branch and fetch enough Git history for the comparison. Reproduce the failure on the current code. Preserve the expected behavior even when the implementation changes.
+3. Inspect the commands and scripts they invoke before execution. They run with the caller's permissions. A separate temporary directory does not isolate untrusted code.
 
-## Mode 1: pre-delivery acceptance gate
+## Register a task
 
-Run before opening a PR, merging, or reporting completion ([schema and multi-language traps](references/acceptance-matrix-and-proof.md)):
+Use the [acceptance matrix](references/acceptance-matrix-and-proof.md). List each user requirement under a stable ID, including awkward cases. Check the list against the original request with the reviewer. A tool cannot detect an ask nobody recorded.
 
-1. **List every explicit user requirement and contract** in an external `acceptance.json` (`--spec`).
-2. **Bind each objective item to a real-entry command** (Go CLI `go test -race`, Python `pytest -q`, TypeScript `node --test`, Rust `cargo test --locked`), plus `expectOutput` / `notOutput` and a `negativeCommand` that must exit non-zero.
-3. **Declare coupled paths** (bilingual docs, manifests, schemas, OpenAPI specs, migrations) and pass `--base <git-ref>`. If a changed file triggers `when` without updating `require`, acceptance fails.
-4. **Freeze prior rework counterexamples** inside `regressionSuite` so Round N fixes cannot re-break Rounds 1..N-1.
-5. **Label non-mechanical items honestly** as `kind: "manual_gate"` with `inspector` and `pendingReason` (or `signedOffBy` + `evidence`). Pass `--require-signoff` to block release until signed.
-6. **Execute:**
+- Exercise the real entry point. Test an invalid case and require the expected exit **and** a diagnostic identifying the failure.
+- Use a pending manual gate for visual judgment, device checks or external approvals. Record the inspector, then collect sign-off and evidence.
+- For linked files, specify the trigger, companion paths and a command that checks content. For every escaped failure add a regression under a new ID. Prove it fails on the faulty revision and passes on the fix.
+- Register before handoff, even if the implementation still fails. Review the diff and commit the project file with the tests. Exclude raw transcripts and personal data.
 
 ```sh
-node scripts/verify-acceptance.mjs --spec /tmp/acceptance.json --base origin/main --require-negative-controls
+node "$GATE" --spec "$TASK" --record
+git diff -- .github/acceptance.json
+node "$GATE" --spec "$TASK" --base "$BASE"
 ```
 
-## Mode 2: session and rework retrospective
+Registration writes rules without executing them. Inspect a newly created file directly if Git shows it as untracked. A later task may supply just new items. Earlier requirements, regressions and guards remain active. Use `--preview` to try provisional inputs without saving or granting readiness.
 
-Use after multi-round PR rework, recurring CI failures, or periodic engineering reviews ([taxonomy and workflow](references/session-retrospective-loop.md)):
+## Turn rework into project checks
 
-1. **Inventory every session across local stores** (Orca journals, orchestration logs, Claude/Codex/AGY/Cursor/DSH transcripts) with zero sampling skips.
-2. **Classify each blocker** into one of the ten empirical categories in `session-retrospective-loop.md`, recording severity (`P0`/`P1`/`P2`), `occurrences`, `reworkRounds`, root cause, and exact evidence citations (`sessionId`, PR, or `file:line`).
-3. **Convert high-impact blockers into executed checks.** Every `P0`, `occurrences >= 2`, or `reworkRounds >= 3` item must bind either a passing `guardCommand` (with optional failing `guardNegativeCommand`) or an explicit `waivedBy` + `trackingRef`.
-4. **Execute:**
+Use the [retrospective protocol](references/session-retrospective-loop.md). Collect an independent inventory before reading the sessions. Reconcile each canonical session ID with an evidence record. Keep blocker IDs stable across reviews. Register open issues immediately. A P0, a repeated occurrence or three rework rounds require an executed guard or an explicit tracked waiver.
 
 ```sh
-node scripts/verify-acceptance.mjs --retro /tmp/retro.json --json
+node "$GATE" --retro "$REVIEW" --inventory "$INVENTORY" --record
+node "$GATE" --retro "$REVIEW" --inventory "$INVENTORY"
 ```
 
-## Tool
+Review and commit the changed ledger. A future checkout needs neither local session files nor the previous task JSON to replay its guards.
 
-[`scripts/verify-acceptance.mjs`](scripts/verify-acceptance.mjs) is a standalone zero-dependency Node.js (>= 24) script (`--help`, `--version`, exits `0` ok, `1` failure/drift, `2` usage/schema error):
+## Release
 
-- `--snapshot <out-file>` / `--verify-clean <snapshot-file>`: external symlink-safe worktree cleanliness guard.
-- `--spec <acceptance.json>`: runs criteria, `pipefail` checks, negative controls, `--base` coupled globs, `regressionSuite`, and `manual_gate` reporting (`--require-negative-controls`, `--require-signoff`, `--require-clean`, `--check-snapshot`, `--out`, `--timeout-ms`).
-- `--retro <retro.json>`: enforces `sessionsReviewed === sessionsTotal`, canonical categories, and executed permanent guardrails on recurring or `P0` blockers.
+Add a standing instruction to `AGENTS.md` to read the ledger at session start. Run the following command in CI on each PR with full history and the target commit as `BASE`. Make the job a required check in the hosting service. Run affected platform tests on each target system.
 
-## Output contract
+```sh
+node "$GATE" --project --base "$BASE" --timeout-ms 60000 --json
+```
 
-Lead with a plain 1–3 sentence verdict: ready vs. blocked, which requirements passed or remain pending manual sign-off, and next action. Follow with exact commands run, `acceptance.json` / `retro.json` results, and unrun/pending gates.
-
-## References
-
-| Load | When |
-|---|---|
-| [acceptance-matrix-and-proof.md](references/acceptance-matrix-and-proof.md) | Authoring `acceptance.json`, avoiding fake greens, and freezing multi-round regressions |
-| [session-retrospective-loop.md](references/session-retrospective-loop.md) | Scanning all AI agent sessions, classifying blockers, and authoring `retro.json` |
+Only a successful project run reports `ready: true`. It requires a clean Git checkout, committed rules and signed manual gates. Report the verdict first, then name the revision, commands, waived risks, outstanding checks and untested environments. Use `--help` for snapshots and reporting. Exit codes are 0 for successful operation, 1 for failed checks or drift and 2 for usage or configuration errors.

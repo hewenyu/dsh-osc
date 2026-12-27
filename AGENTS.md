@@ -1,6 +1,8 @@
 # AGENTS.md
 
-This repository publishes five independent Agent Skills, each backed by standalone zero-dependency Node.js 24+ checks (10 scripts total): `sustainable-engineering` (core governance), `doc-stewardship` (small-model doc steward), `unslop` (plain briefings, anti-calque prose, and diff comment/suppression hygiene), `adversarial-review` (read-only breaker and proof harness), and `acceptance-gate` (pre-delivery matrix and 100%-coverage retrospective). `docs-context.mjs` routes area-specific doc-review context; before editing anything under `skills/` (including companion skills) for the first time in a session, also read [sustainable-engineering/SKILL.md](skills/sustainable-engineering/SKILL.md) once (deduplicate if already loaded).
+This repository publishes five independent Agent Skills with ten standalone Node.js 24+ checks. Before editing `skills/`, read [sustainable-engineering/SKILL.md](skills/sustainable-engineering/SKILL.md) once. Use `docs-context.mjs` for area-specific review.
+
+At session start read [the project checks](.github/acceptance.json). Register new regressions and recurring blockers before handoff using [acceptance-gate](skills/acceptance-gate/SKILL.md). Review and commit the ledger. Before claiming readiness, run the project check below against the target branch in a clean checkout.
 
 ## Layout
 
@@ -27,6 +29,7 @@ node skills/sustainable-engineering/scripts/verify-agent-notes.mjs --warn-words 
 node skills/sustainable-engineering/scripts/verify-governance-tree.mjs --bilingual README.md:README.en.md
 node skills/doc-stewardship/scripts/docs-context.mjs --manifest .github/docs-ownership.manifest.json --check
 node skills/unslop/scripts/verify-diff-hygiene.mjs --base master
+node skills/acceptance-gate/scripts/verify-acceptance.mjs --project --base origin/master --timeout-ms 60000
 ```
 
 ## Conventions

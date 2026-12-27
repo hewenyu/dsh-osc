@@ -1,77 +1,68 @@
-# Acceptance Matrix and Anti-Fake-Green Proof
+# Acceptance matrix and project rules
 
-Use `verify-acceptance.mjs --spec <acceptance.json>` to turn every user requirement into an executed verification matrix before claiming a task or PR is complete.
+## Register before handoff
 
-## `acceptance.json` schema
+Run commands from the target Git root. Set `GATE` to the reviewed verifier, `BASE` to the actual target ref, and `TASK` to a task JSON file. In an adopted project, read `.github/acceptance.json` before editing. Use the same IDs across sessions. Record an issue as soon as it becomes reproducible.
 
 ```json
 {
   "criteria": [
     {
-      "id": "cli-exit-code",
-      "requirement": "CLI rejects invalid config with exit 2 and emits stderr reason",
-      "kind": "executed",
-      "command": "node dist/cli.mjs --config bad.json",
-      "expectExit": 2,
-      "expectOutput": "/invalid config/i",
+      "id": "config-format",
+      "requirement": "Accept supported configs and explain invalid ones",
+      "command": "node cli.mjs --config tests/valid.json",
+      "expectOutput": "configuration loaded",
       "notOutput": "TypeError",
-      "negativeCommand": "node dist/cli.mjs --config good.json && exit 1 || exit 0",
-      "requireNegative": true,
-      "coupled": ["docs/cli.md", "tests/cli.test.mjs"]
+      "negativeCommand": "node cli.mjs --config tests/invalid.json",
+      "negativeExpectExit": 2,
+      "negativeExpectOutput": "invalid config: port must be an integer"
     },
     {
-      "id": "mobile-375px-layout",
-      "requirement": "Checkout modal fits 375px viewport without overlapping close button",
+      "id": "mobile-layout-r2",
+      "requirement": "Checkout fits a 375px viewport",
       "kind": "manual_gate",
       "inspector": "product-owner",
-      "pendingReason": "Needs real Playwright/device screenshot review"
+      "pendingReason": "Waiting for device review"
     }
   ],
   "coupled": [
     {
       "when": ["api/openapi/**/*.yaml"],
       "require": ["src/generated/**", "docs/api.md"],
-      "reason": "Keep generated types and contract docs aligned with OpenAPI edits"
+      "command": "node tests/compare-api.mjs",
+      "expectOutput": "generated types and public docs match the schema"
     }
   ],
   "regressionSuite": [
     {
-      "id": "round-2-lock-order",
+      "id": "cancel-during-freeze",
       "round": 2,
-      "description": "Concurrent cancel during freeze must not deadlock",
-      "command": "go test -race -run TestCancelDuringFreeze ./internal/order/...",
-      "expectExit": 0
+      "command": "go test -race -count=1 -v -run '^TestCancelDuringFreeze$' ./internal/order/...",
+      "expectOutput": "--- PASS: TestCancelDuringFreeze"
     }
   ]
 }
 ```
 
-### Field rules
+```sh
+node "$GATE" --spec "$TASK" --base "$BASE" --preview
+node "$GATE" --spec "$TASK" --record
+node "$GATE" --spec "$TASK" --base "$BASE"
+```
 
-- `criteria` (required, non-empty): unique `id`, non-empty `requirement`, `kind` defaults to `"executed"`.
-- Executed criteria run synchronously in `cwd: --root` with isolated external `TMPDIR`/`TMP`/`TEMP` and a probed `pipefail`-capable POSIX shell (preferring `bash -e -o pipefail -c`; `cmd.exe /d /s /c` on Windows). Commands must await any child processes they spawn.
-  - `expectExit`: non-negative integer (default `0`).
-  - `expectOutput` / `notOutput`: literal substring or `/regex/flags`.
-  - `negativeCommand`: **must exit non-zero**; exiting `0` fails the criterion with `tautological_guard`.
-  - `coupled`: repo-relative globs that must match at least one changed file when `--base <git-ref>` is supplied.
-- `manual_gate` criteria require `inspector` plus either (`signedOffBy` and `evidence`) or `pendingReason`. Unsigned gates print prominently as pending and fail exit `1` when `--require-signoff` is passed.
-- `coupled` top-level rules evaluate only when `--base <git-ref>` is provided; omitting `--base` emits an advisory warning.
-- `regressionSuite` runs every frozen counterexample from earlier audit rounds so Round N fixes cannot re-break Rounds 1..N-1.
-- Worktree safety: `--spec` captures SHA-256 hashes (and symlink targets) plus `git status --porcelain=v1 -z` before and after running commands, failing exit `1` if any command modifies, creates, or deletes repository files. `--snapshot`, `--verify-clean`, `--check-snapshot`, and `--out` reject paths inside `--root` using `lstatSync`/`readlinkSync` canonicalization (blocking macOS `/tmp -> /private/tmp`, symlink-alias, and dangling-symlink escapes).
+- **Preview** runs the supplied items together with recorded checks. Only preview permits an omitted negative control or pending sign-off. Add `--require-negative-controls` and `--require-signoff` to enforce both early. Preview always reports `ready: false`.
+- **Record** writes the project ledger without executing commands. It adds entries by ID, preserves omitted entries and rejects replacement. Review the diff before committing. Keep test data under version control and give each test a stable entry point. Two sessions editing the ledger must merge their additions.
+- **Verify** checks that the input was registered, then replays the full project matrix, including previously recorded blockers. A partial task file cannot turn off earlier checks.
+- **Release** uses `--project --base "$BASE"` in a fresh checkout. It requires a clean Git state, a committed project file and at least one executable or signed check. Git history must include both the target and branch. The verifier compares the ledger with HEAD, recent ledger revisions, the merge base and ledger changes since that base. Changing a recorded command, assertion or ID fails. For a different requirement add a new ID. A breaking contract migration needs explicit project review and a policy migration.
 
-## Six traps this matrix blocks
+## Writing trustworthy checks
 
-1. **Silent requirement omission.** Every user ask needs its own `criteria[].id`; leaving an awkward requirement unmapped is immediately visible.
-2. **Fake-green and pipe-masked passes.** A test suite stays green even when the guard is deleted, or `check | tail` hides a non-zero exit code. Require `pipefail`, output assertions, and failing `negativeCommand` probes (`--require-negative-controls`).
-3. **Coupled-file drift.** Code changes while bilingual READMEs, plugin manifests, OpenAPI specs, or migration indexes stay stale. Enforce `coupled` globs against `--base <git-ref>`.
-4. **Whack-a-mole regressions (fix A, break B).** Multi-round PR fixes often patch one race while reopening an earlier round's failure. Keep prior counterexamples active inside `regressionSuite`.
-5. **OS, symlink, and container asymmetry.** Local macOS passes while Linux 2-CPU containers fail on PID-1 reaping, CGO races, connection pools, or non-symlinked temp paths. Include cross-platform probes where affected (for example `python3 -m pytest`, `cargo test --locked`, or `docker run --cpus=2`).
-6. **Disguised manual gates.** Successful build exit codes never prove visual alignment, image cutout cleanliness, story pacing, or external store notarization (`403`). Track them as `manual_gate` rather than pretending a script passed them.
+`criteria` is nonempty. Use a unique ID per list and a nonempty requirement. Executed items and saved regressions need a command and a positive output assertion. `expectExit` defaults to 0. Use a literal or `/regex/flags` against combined stdout and stderr. Include the test name so an empty test selection fails.
 
-## Stack-agnostic command examples
+Each executed criterion needs a negative command, an exact `negativeExpectExit` from 1 to 125 and a diagnostic in `negativeExpectOutput`. Use the same real tool with a known bad input. A missing tool, signal, timeout, zero exit or unrelated failure must block delivery. Do not manufacture the error message. Reviewers still need to judge whether the command tests the intended behavior.
 
-- **Go:** `go test -race ./... && go vet ./...`
-- **Python:** `pytest -q -k "test_idempotency"`
-- **TypeScript / Node:** `node --test tests/*.test.mjs`
-- **Rust:** `cargo test --locked --all-targets`
-- **Cross-check symlink boundary:** create a temporary symlink alias to the repository and confirm the CLI rejects writing `--out` or `--snapshot` through that alias with exit `2`.
+For a signed manual gate remove `pendingReason` and supply both `signedOffBy` and `evidence`. Evidence is a review reference, not an authenticated signature. Use a new ID for each new decision. A pending and signed state together is invalid.
+
+Use conditional top-level `coupled` rules for persistent checks. Any changed trigger, including a deletion, requires a present changed path per required glob and a passing content assertion. Criterion-level path lists are for one-off previews. A declared rule without `--base` fails.
+
+Run only trusted inputs in an isolated checkout with minimal permissions. POSIX uses a shell with `pipefail`. Windows uses `cmd.exe` and needs explicit pipeline checks. Set `--timeout-ms` per command. Wait for every child process. `--snapshot`, `--check-snapshot`, `--verify-clean` and `--out` use external paths. Snapshots compare observed files and Git status before and after execution. They cannot detect a temporary change that was undone.

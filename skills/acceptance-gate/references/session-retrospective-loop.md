@@ -1,86 +1,88 @@
-# Session and Rework Retrospective Loop
+# Session and rework retrospective
 
-Run `verify-acceptance.mjs --retro <retro.json>` after multi-round PR rework, recurring CI failures, or periodic multi-agent reviews so lessons become executed checks instead of forgotten prose.
+## Establish the denominator first
 
-## 1. Collect 100% of sessions without sampling bias
+Decide which repositories, time window and stores are in scope. Export a separate local inventory before classification. Include orchestrator journals, read-only SQLite dispatch records, CLI and editor transcripts, subagents and independently started sessions. Preserve source health. If a store is missing or unreadable, mark it incomplete. Link records across stores only when their native identifiers establish the relationship. Keep unrelated sessions distinct.
 
-List every session source for the repository (or workspace fleet) before classifying anything:
-
-- Orchestrator session databases (read-only SQLite URI `?mode=ro` to avoid disturbing WAL locks) and multi-agent dispatch/message histories.
-- CLI transcripts from every coding agent used (Claude Code, Codex, Antigravity/AGY including hidden `.system_generated/logs/` and pre-clear brains, Cursor, DeepSeek Harness `.jsonl`/`.zstd`).
-- GitHub PR history, CI failure logs, and abandoned branches.
-
-Link native session IDs to orchestrator records so linked sessions are unified instead of double-counted, while preserving standalone and subagent transcripts. Record exact `sessionsTotal` and `sessionsReviewed`. `--retro` fails exit `1` on undercount (`sessionsReviewed < sessionsTotal`, `incomplete_session_coverage`) and exit `2` on invalid overcount (`sessionsReviewed > sessionsTotal`).
-
-## 2. Empirical acceptance-blocker taxonomy
-
-Assign each deduplicated blocker one canonical `category`:
-
-| Category | What blocks acceptance |
-|---|---|
-| `coupled_contract_config_drift` | Docs, bilingual READMEs, manifests, OpenAPI specs, schemas, enums, or cross-language payloads drift out of sync |
-| `fix_induced_regression` | Patching one bug reopens another, causing 3–22 round rework loops |
-| `fake_green_unrun_verification` | Passing unit tests/mocks survive deleting core guards; pipes mask failures; real entry paths stay unrun |
-| `env_os_ci_asymmetry` | Local host passes while CI, 2-CPU containers, other OS symlinks, or different runtimes fail |
-| `concurrency_lifecycle_and_security` | Races, deadlocks, stale async writes, timeout-equals-finished confusion, DoS amplification, secret leaks |
-| `dirty_state_worktree_collision` | Concurrent agents share a worktree, leave probe artifacts, or collide on sequential migration numbers |
-| `requirement_scope_drift` | Omitted user requirements, invented KPIs, or offline assumptions contradicted by real upstream data |
-| `stale_context_memory_rot` | Outdated docs, obsolete API memory, or stale hand-maintained trackers steer agents wrong |
-| `visual_ux_and_external_gate` | Layout overlap, asset artifacts, story/UX quality, or external account/notarization blocks (`403`) |
-| `over_engineering_and_trust_noise` | Premature fragmentation/pendulums, invented metrics in handoffs, orchestrator silence false alarms, quota drops |
-
-Keep objective, machine-checkable defects separate from subjective or external gates (`visual_ux_and_external_gate`). Do not pretend a shell exit code grades visual craft or narrative tension.
-
-## 3. `retro.json` schema
+Use stable, pseudonymous IDs. Retain raw transcripts and the lookup table locally. The verifier reads the inventory and review JSON only. It cannot discover an omitted store or judge the depth of a human review.
 
 ```json
 {
-  "scope": "my-service (Q4 multi-agent sessions)",
-  "sessionsTotal": 120,
-  "sessionsReviewed": 120,
-  "blockers": [
+  "scope": "service-q4",
+  "sources": [
     {
-      "id": "symlink-snapshot-bypass",
-      "category": "env_os_ci_asymmetry",
-      "severity": "P0",
-      "occurrences": 2,
-      "reworkRounds": 2,
-      "rootCause": "Containment check compared resolved paths without canonicalizing parent symlinks",
-      "evidence": [
-        "tests/verify-diff-hygiene.test.mjs:111",
-        "tests/verify-review-proof.test.mjs:104"
-      ],
-      "guardCommand": "node --test tests/verify-diff-hygiene.test.mjs tests/verify-review-proof.test.mjs",
-      "guardNegativeCommand": "node -e \"process.exit(1)\""
+      "id": "journal",
+      "status": "complete",
+      "sessions": [
+        {"id": "dispatch-a", "canonicalId": "s1"},
+        {"id": "dispatch-b", "canonicalId": "s2"}
+      ]
     },
     {
-      "id": "apple-notarization-403",
-      "category": "visual_ux_and_external_gate",
-      "severity": "P1",
-      "occurrences": 2,
-      "reworkRounds": 1,
-      "rootCause": "Expired developer agreement returned HTTP 403 after build and signing passed",
-      "evidence": ["session:liveChat-pr-23"],
-      "waivedBy": "release-owner",
-      "trackingRef": "ISSUE-403"
+      "id": "cli",
+      "status": "complete",
+      "sessions": [{"id": "local-a", "canonicalId": "s1"}]
     }
   ]
 }
 ```
 
-## 4. Promotion rule
+## Review every unique session
 
-A blocker **must** carry an executed `guardCommand` (exiting `0` in isolated external `TMPDIR` with `pipefail`) — or both `waivedBy` and `trackingRef` for external/unautomatable risks — whenever **any** of these holds:
+Record evidence even when no issue was found. Reconcile counts with the unique canonical IDs. Every native ID must be unique within its source. Every canonical ID must appear exactly once in `reviewed`. Counts alone, duplicate or unknown reviews, incomplete sources, unmatched scopes and references to unreviewed sessions cannot pass.
 
-- `severity === "P0"`
-- `occurrences >= 2`
-- `reworkRounds >= 3`
+```json
+{
+  "scope": "service-q4",
+  "sessionsTotal": 2,
+  "sessionsReviewed": 2,
+  "reviewed": [
+    {"id": "s1", "evidence": "local-review:17"},
+    {"id": "s2", "evidence": "local-review:22"}
+  ],
+  "blockers": [
+    {
+      "id": "bad-import",
+      "category": "fix_induced_regression",
+      "severity": "P0",
+      "occurrences": 2,
+      "reworkRounds": 3,
+      "rootCause": "Missing order IDs reached the importer",
+      "evidence": ["session:s1", "session:s2"],
+      "guardCommand": "node cli.mjs validate tests/order.json",
+      "guardExpectOutput": "order is valid",
+      "guardNegativeCommand": "node cli.mjs validate tests/missing-id.json",
+      "guardNegativeExpectExit": 2,
+      "guardNegativeExpectOutput": "order.id is required"
+    }
+  ]
+}
+```
 
-Whenever `guardNegativeCommand` is supplied, it **must exit non-zero** to prove the regression check actually fails when broken. Missing guardrails, failing `guardCommand`, tautological `guardNegativeCommand`, partial coverage (`sessionsReviewed < sessionsTotal`), or worktree mutations fail with exit `1`; impossible overcounts (`sessionsReviewed > sessionsTotal`) fail schema validation with exit `2`.
+## Keep the lesson across sessions
 
-## 5. Multi-language guardrail examples
+```sh
+node "$GATE" --retro "$REVIEW" --inventory "$INVENTORY" --record
+node "$GATE" --retro "$REVIEW" --inventory "$INVENTORY" --json
+```
 
-- **Go:** `go test -race -run TestIdempotency ./...`
-- **Python:** `pytest tests/test_contracts.py -q`
-- **TypeScript / Node:** `node --test tests/contracts.test.mjs`
-- **Rust:** `cargo test --test integration_shutdown --locked`
+Registration writes blocker records, including their evidence references, to `.github/acceptance.json`. Sanitize these fields before committing. The raw inventory and per-session review stay outside Git. Reuse the same blocker ID, category and root cause. Distinct observations add occurrences. Replaying the same evidence does not increment the count. Keep references stable and do not split one occurrence into multiple evidence submissions.
+
+Register an open blocker even before a test exists. Omit all guard fields until the command pair is ready. A P0, two occurrences or three rework rounds block delivery until a guard passes or a named owner records a waiver with `waivedBy` and `trackingRef`. Use waivers only for external or unautomatable decisions. A real guard can replace a waiver. Review both commands before execution. The failing case must produce the specific diagnostic and exit code. Do not turn a setup failure into evidence.
+
+Review and commit the ledger. Every future project check replays the saved commands without loading past transcripts. A later retrospective verifies its own inventory and rechecks the project's existing guards. Keep the project gate in CI, with full Git history and the actual target ref.
+
+## Classify each blocker once
+
+| Category | Typical evidence |
+|---|---|
+| `coupled_contract_config_drift` | Schema, public docs or generated code disagree |
+| `fix_induced_regression` | A later fix breaks an earlier case |
+| `fake_green_unrun_verification` | A check never runs or fails for the wrong reason |
+| `env_os_ci_asymmetry` | Different OS, runtime or container behavior |
+| `concurrency_lifecycle_and_security` | Races or lifecycle errors |
+| `dirty_state_worktree_collision` | Shared worktree changes or duplicate migrations |
+| `requirement_scope_drift` | Omitted acceptance criteria or invented scope |
+| `stale_context_memory_rot` | Outdated docs or decisions |
+| `visual_ux_and_external_gate` | Real device, visual or external account review |
+| `over_engineering_and_trust_noise` | Unnecessary complexity or unsupported claims |

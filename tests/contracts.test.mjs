@@ -344,6 +344,15 @@ describe('templates compose into the adoption rungs', () => {
     }
   })
 
+  it('keeps localization edits scoped to touched paragraphs across the guide and entry', () => {
+    const scope = text => text.match(/calques in touched (paragraphs|sections)/iu)?.[1]
+    for (const file of ['SKILL.md', 'references/stewardship-workflows.md']) {
+      const text = readFileSync(join(REPO, 'skills/doc-stewardship', file), 'utf8')
+      assert.equal(scope(text), 'paragraphs', file)
+      assert.notEqual(scope(text.replaceAll('touched paragraphs', 'touched sections')), 'paragraphs')
+    }
+  })
+
   it('the plugin manifest exports all five independent skills with valid versions', () => {
     const marketplace = JSON.parse(readFileSync(join(REPO, '.claude-plugin/marketplace.json'), 'utf8'))
     const names = marketplace.plugins.map(p => p.name)

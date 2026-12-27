@@ -1,9 +1,8 @@
 #!/usr/bin/env node
 // acceptance-gate v1.0.0
 /**
- * verify-acceptance: enforce pre-delivery acceptance matrices (1:1 requirements to executed
- * commands, negative controls, coupled-file parity, prior-round regression suites, explicit
- * manual gates) and 100%-coverage session/rework retrospectives without mutating the worktree.
+ * verify-acceptance: replay recorded requirements, recurring issues and regression cases.
+ * Reconcile retro evidence with a separate inventory. Only --record writes project rules.
  *
  * Uses isolated external TMPDIR, pipefail shell execution on POSIX, and symlink-safe root
  * containment checks. Zero dependencies; Node.js >= 24.
@@ -13,12 +12,13 @@
 
 import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, renameSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
-import { parseArgs } from 'node:util'
+import { isDeepStrictEqual, parseArgs } from 'node:util'
 
 const VERSION = '1.0.0'
+const PROJECT = '.github/acceptance.json'
 const VALID_SEVERITIES = new Set(['P0', 'P1', 'P2'])
 const VALID_CATEGORIES = new Set([
   'coupled_contract_config_drift',
@@ -33,25 +33,29 @@ const VALID_CATEGORIES = new Set([
   'over_engineering_and_trust_noise',
 ])
 const HELP = `Usage: node verify-acceptance.mjs [--root <dir>] [--timeout-ms <n>] [--json]
-         (--snapshot <out-file> | --verify-clean <snapshot-file> | --spec <acceptance.json> | --retro <retro.json>)
+         (--snapshot <out-file> | --verify-clean <snapshot-file> | --project | --spec <acceptance.json> | --retro <retro.json>)
+         [--record | --preview] [--inventory <inventory.json>]
          [--base <git-ref>] [--check-snapshot <snapshot-file>] [--require-clean]
          [--require-negative-controls] [--require-signoff] [--out <report.json>]
 
-Enforce pre-delivery acceptance matrices and 100%-coverage AI session retrospectives.
+Run reviewed, trusted commands only. TMPDIR is not a sandbox.
 
 Options:
   --root <dir>                     Repository root (default: cwd).
   --snapshot <out-file>            Save a pre-check snapshot outside --root and exit 0.
   --verify-clean <snapshot-file>   Verify the repository still matches <snapshot-file>.
-  --spec <acceptance.json>         Verify requirements, negative controls, coupled paths,
-                                   regression suite, and manual sign-off gates.
-  --retro <retro.json>             Verify 100%-coverage retrospective ledger and guardrails.
-  --base <git-ref>                 Git base ref for coupled-path checks (--spec).
-  --check-snapshot <snapshot-file> Compare final state against snapshot (--spec/--retro).
+  --project                        Release gate: run committed .github/acceptance.json with --base.
+  --spec <acceptance.json>         Check a task against registered requirements and regressions.
+  --retro <retro.json>             Reconcile session IDs and run recorded guards.
+  --inventory <inventory.json>     Independent source inventory required by --retro.
+  --record                         Register --spec/--retro for review. Writes rules, runs nothing.
+  --preview                        Try unregistered inputs, never grants release readiness.
+  --base <git-ref>                 Compare recorded rules and coupled paths to the merge base.
+  --check-snapshot <snapshot-file> Compare final state against a previous snapshot.
   --require-clean                  Require git status --porcelain empty before and after.
-  --require-negative-controls      Fail executed criteria missing negativeCommand (--spec).
-  --require-signoff                Fail unsigned manual_gate criteria (--spec).
-  --out <report.json>              Write JSON report outside --root (--spec/--retro).
+  --require-negative-controls      Require controls even for preview criteria.
+  --require-signoff                Require signatures even in preview.
+  --out <report.json>              Write verification report outside --root.
   --timeout-ms <n>                 Per-command timeout in ms (default: 15000).
   --json                           Emit machine-readable JSON.
   --version                        Print the version.
@@ -162,6 +166,10 @@ function readCliOptions(argv) {
         root: { type: 'string' },
         snapshot: { type: 'string' },
         'verify-clean': { type: 'string' },
+        project: { type: 'boolean' },
+        record: { type: 'boolean' },
+        preview: { type: 'boolean' },
+        inventory: { type: 'string' },
         spec: { type: 'string' },
         retro: { type: 'string' },
         base: { type: 'string' },
@@ -212,7 +220,10 @@ function readCliOptions(argv) {
   }
   for (const tok of parsed.tokens) {
     if (tok.kind !== 'option') throw new UsageError(`unknown argument: ${tok.value ?? '--'}`)
-    if (tok.name === 'help') options.help = true
+    if (tok.name === 'project') setMode('project')
+    else if (tok.name === 'record') options.record = true
+    else if (tok.name === 'preview') options.preview = true
+    else if (tok.name === 'help') options.help = true
     else if (tok.name === 'version') options.version = true
     else if (tok.name === 'require-clean') options.requireClean = true
     else if (tok.name === 'require-negative-controls') options.requireNegativeControls = true
@@ -221,7 +232,8 @@ function readCliOptions(argv) {
     else if (tok.name === 'timeout-ms') options.timeoutMs = parsePositiveInt(tok.value, '--timeout-ms')
     else {
       if (tok.value.startsWith('-')) throw new UsageError(`${tok.rawName} requires a value, not an option: ${tok.value}`)
-      if (tok.name === 'root') options.root = tok.value
+      if (tok.name === 'inventory') options.inventory = tok.value
+      else if (tok.name === 'root') options.root = tok.value
       else if (tok.name === 'snapshot') {
         setMode('snapshot')
         options.snapshot = tok.value
@@ -240,12 +252,22 @@ function readCliOptions(argv) {
     }
   }
   if (options.help || options.version) return options
-  if (options.mode === undefined) throw new UsageError('choose one mode: --snapshot, --verify-clean, --spec, or --retro')
+  if (options.mode === undefined) throw new UsageError('choose one mode: --snapshot, --verify-clean, --project, --spec, or --retro')
   if ((options.mode === 'snapshot' || options.mode === 'verify-clean') && (options.base !== undefined || options.checkSnapshot !== undefined || options.requireClean || options.requireNegativeControls || options.requireSignoff || options.out !== undefined)) {
-    throw new UsageError('verification flags apply only with --spec or --retro')
+    throw new UsageError('verification flags apply only with --project, --spec or --retro')
   }
-  if (options.mode === 'retro' && (options.base !== undefined || options.requireNegativeControls || options.requireSignoff)) {
-    throw new UsageError('--base, --require-negative-controls, and --require-signoff apply only with --spec')
+  if ((options.mode === 'retro') !== (options.inventory !== undefined)) throw new UsageError('use --retro and --inventory together')
+  if ((options.record || options.preview) && !['spec', 'retro'].includes(options.mode)) throw new UsageError('--record and --preview apply only to --spec or --retro')
+  if (options.record && (options.preview || options.out || options.checkSnapshot || options.requireClean || options.requireNegativeControls || options.requireSignoff)) {
+    throw new UsageError('--record only registers rules. Run verification separately')
+  }
+  if (options.mode === 'project') {
+    if (!options.base) throw new UsageError('--project requires --base <git-ref>')
+    options.requireClean = true
+  }
+  if (!options.preview) {
+    options.requireSignoff = true
+    options.requireNegativeControls = true
   }
   return options
 }
@@ -266,7 +288,7 @@ function git(root, args) {
   }
 }
 
-function resolveChangedFiles(root, baseRef) {
+function mergeBaseFor(root, baseRef) {
   if (baseRef.startsWith('-')) throw new UsageError(`--base must name a commit, not an option: ${baseRef}`)
   if (!isGitWorkTree(root)) throw new UsageError(`--base needs a Git work tree; ${root} is not one`)
   let oid
@@ -275,7 +297,10 @@ function resolveChangedFiles(root, baseRef) {
   } catch {
     throw new UsageError(`--base ${baseRef} does not name a commit`)
   }
-  const mergeBase = git(root, ['merge-base', oid, 'HEAD']).trim()
+  return git(root, ['merge-base', oid, 'HEAD']).trim()
+}
+
+function resolveChangedFiles(root, mergeBase) {
   const rawStatus = git(root, ['diff', '--name-status', '--no-renames', '--relative', '-z', mergeBase]).split('\0')
   const allChanged = new Set()
   const presentChanged = new Set()
@@ -381,7 +406,10 @@ function compileMatcher(spec, field) {
 
 function matchesOutput(matcher, text) {
   if (!matcher) return true
-  if (matcher.type === 'regex') return matcher.regex.test(text)
+  if (matcher.type === 'regex') {
+    matcher.regex.lastIndex = 0
+    return matcher.regex.test(text)
+  }
   return text.includes(matcher.raw)
 }
 
@@ -418,11 +446,11 @@ function runShell(command, root, tempDir, timeoutMs) {
   }
 }
 
-function validateSpec(raw) {
+function validateSpec(raw, allowEmpty = false) {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
     throw new UsageError('spec must be a JSON object')
   }
-  if (!Array.isArray(raw.criteria) || raw.criteria.length === 0) {
+  if (!Array.isArray(raw.criteria) || (!allowEmpty && raw.criteria.length === 0)) {
     throw new UsageError('spec.criteria must be a non-empty array')
   }
   const seenIds = new Set()
@@ -438,9 +466,10 @@ function validateSpec(raw) {
       throw new UsageError(`${label}.kind must be "executed" or "manual_gate", got ${JSON.stringify(kind)}`)
     }
     if (kind === 'executed') {
+      if (['signedOffBy', 'pendingReason', 'inspector'].some(field => field in item)) throw new UsageError(`${label}: manual sign-off requires kind manual_gate`)
       if (!isNonEmptyString(item.command)) throw new UsageError(`${label}.command must be a non-empty string`)
       const expectExit = item.expectExit ?? 0
-      if (!Number.isInteger(expectExit) || expectExit < 0) throw new UsageError(`${label}.expectExit must be a non-negative integer`)
+      if (!Number.isInteger(expectExit) || expectExit < 0 || expectExit > 125) throw new UsageError(`${label}.expectExit must be an integer from 0 to 125`)
       const negativeCommand = item.negativeCommand
       if (negativeCommand !== undefined && !isNonEmptyString(negativeCommand)) {
         throw new UsageError(`${label}.negativeCommand must be a non-empty string`)
@@ -451,6 +480,7 @@ function validateSpec(raw) {
       if (!Array.isArray(coupled)) throw new UsageError(`${label}.coupled must be an array of globs`)
       const coupledCompiled = coupled.map(g => ({ pattern: g, regex: compileGlob(g) }))
       return {
+        ...negativeFields(item, label),
         id: item.id,
         requirement: item.requirement,
         kind,
@@ -463,6 +493,7 @@ function validateSpec(raw) {
         coupled: coupledCompiled,
       }
     }
+    if ('command' in item || 'negativeCommand' in item) throw new UsageError(`${label}: manual_gate cannot also execute a command`)
     if (!isNonEmptyString(item.inspector)) throw new UsageError(`${label}.inspector must be a non-empty string`)
     if ((item.signedOffBy !== undefined) !== (item.evidence !== undefined)) {
       throw new UsageError(`${label}: signedOffBy and evidence must both be provided together`)
@@ -472,7 +503,8 @@ function validateSpec(raw) {
     if ((item.signedOffBy !== undefined && !isNonEmptyString(item.signedOffBy)) || (item.evidence !== undefined && !isNonEmptyString(item.evidence))) {
       throw new UsageError(`${label}: signedOffBy and evidence must be non-empty strings when provided`)
     }
-    if (!hasSignoff && !hasPending) {
+    if (item.pendingReason !== undefined && !hasPending) throw new UsageError(`${label}.pendingReason must be a non-empty string`)
+    if (hasSignoff === hasPending) {
       throw new UsageError(`${label}: manual_gate requires either (signedOffBy + evidence) or pendingReason`)
     }
     return {
@@ -496,6 +528,8 @@ function validateSpec(raw) {
     const when = rule.when ?? null
     if (when !== null && (!Array.isArray(when) || when.length === 0)) throw new UsageError(`${label}.when must be a non-empty array of globs`)
     return {
+      command: rule.command,
+      expectOutput: compileMatcher(rule.expectOutput, `${label}.expectOutput`),
       when: when ? when.map(g => ({ pattern: g, regex: compileGlob(g) })) : null,
       require: rule.require.map(g => ({ pattern: g, regex: compileGlob(g) })),
       reason: isNonEmptyString(rule.reason) ? rule.reason : null,
@@ -513,7 +547,7 @@ function validateSpec(raw) {
     regIds.add(item.id)
     if (!isNonEmptyString(item.command)) throw new UsageError(`${label}.command must be a non-empty string`)
     const expectExit = item.expectExit ?? 0
-    if (!Number.isInteger(expectExit) || expectExit < 0) throw new UsageError(`${label}.expectExit must be a non-negative integer`)
+    if (!Number.isInteger(expectExit) || expectExit < 0 || expectExit > 125) throw new UsageError(`${label}.expectExit must be an integer from 0 to 125`)
     if (item.round !== undefined && (!Number.isInteger(item.round) || item.round < 1)) {
       throw new UsageError(`${label}.round must be a positive integer`)
     }
@@ -545,9 +579,13 @@ function validateRetro(raw) {
   if (raw.sessionsReviewed > raw.sessionsTotal) {
     throw new UsageError(`retro.sessionsReviewed (${raw.sessionsReviewed}) cannot exceed retro.sessionsTotal (${raw.sessionsTotal})`)
   }
-  if (!Array.isArray(raw.blockers)) throw new UsageError('retro.blockers must be an array')
+  validateBlockers(raw.blockers)
+}
+
+function validateBlockers(items) {
+  if (!Array.isArray(items)) throw new UsageError('retro.blockers must be an array')
   const seenIds = new Set()
-  const blockers = raw.blockers.map((item, idx) => {
+  return items.map((item, idx) => {
     const label = `blockers[${idx}]`
     if (typeof item !== 'object' || item === null || Array.isArray(item)) throw new UsageError(`${label} must be an object`)
     if (!isNonEmptyString(item.id)) throw new UsageError(`${label}.id must be a non-empty string`)
@@ -570,12 +608,14 @@ function validateRetro(raw) {
     if (!Array.isArray(item.evidence) || item.evidence.length === 0 || item.evidence.some(ev => !isNonEmptyString(ev))) {
       throw new UsageError(`${label}.evidence must be a non-empty array of non-empty strings`)
     }
+    if (new Set(item.evidence).size !== item.evidence.length) throw new UsageError(`${label}.evidence contains duplicates`)
     if (item.guardCommand !== undefined && !isNonEmptyString(item.guardCommand)) {
       throw new UsageError(`${label}.guardCommand must be a non-empty string`)
     }
     if (item.guardNegativeCommand !== undefined && !isNonEmptyString(item.guardNegativeCommand)) {
       throw new UsageError(`${label}.guardNegativeCommand must be a non-empty string`)
     }
+    if (item.guardCommand !== undefined && item.waivedBy !== undefined) throw new UsageError(`${label} cannot be both guarded and waived`)
     if (item.guardNegativeCommand !== undefined && item.guardCommand === undefined) {
       throw new UsageError(`${label}.guardNegativeCommand requires guardCommand`)
     }
@@ -594,6 +634,8 @@ function validateRetro(raw) {
       reworkRounds,
       rootCause: item.rootCause,
       evidence: item.evidence,
+      ...negativeFields(item, label, 'guardNegative'),
+      guardExpectOutput: compileMatcher(item.guardExpectOutput, `${label}.guardExpectOutput`),
       guardCommand: item.guardCommand ?? null,
       guardNegativeCommand: item.guardNegativeCommand ?? null,
       waivedBy: item.waivedBy ?? null,
@@ -601,7 +643,6 @@ function validateRetro(raw) {
       waived: hasWaiver,
     }
   })
-  return { scope: raw.scope, sessionsTotal: raw.sessionsTotal, sessionsReviewed: raw.sessionsReviewed, blockers }
 }
 
 function writeOutIfRequested(options, root, payload) {
@@ -622,6 +663,350 @@ function printDrift(prefix, drift) {
   }
 }
 
+function negativeFields(item, label, prefix = 'negative') {
+  const negativeExit = item[prefix + 'ExpectExit']
+  if (negativeExit !== undefined && (!Number.isInteger(negativeExit) || negativeExit < 1 || negativeExit > 125)) {
+    throw new UsageError(`${label}.${prefix}ExpectExit must be an exit code from 1 to 125`)
+  }
+  const negativeOutput = compileMatcher(item[prefix + 'ExpectOutput'], `${label}.${prefix}ExpectOutput`)
+  if (negativeOutput && matchesOutput(negativeOutput, '')) throw new UsageError(`${label} negative output must identify the failure`)
+  if ((negativeExit !== undefined || negativeOutput) && !item[prefix + 'Command']) throw new UsageError(`${label} needs ${prefix}Command`)
+  return { negativeExit, negativeOutput }
+}
+
+function checkCoverage(raw, inventory, failures) {
+  const fail = detail => failures.push({ id: 'coverage', reason: 'incomplete_session_coverage', detail })
+  if (inventory?.scope !== raw.scope || !Array.isArray(inventory.sources) || !inventory.sources.length) {
+    throw new UsageError('inventory needs a matching scope and non-empty sources')
+  }
+  const sources = new Set()
+  const expected = new Set()
+  for (const source of inventory.sources) {
+    if (!isNonEmptyString(source?.id) || sources.has(source.id) || !Array.isArray(source.sessions)) {
+      throw new UsageError('each inventory source needs a unique id and sessions')
+    }
+    sources.add(source.id)
+    if (source.status !== 'complete') fail(`source ${source.id} was not completely read`)
+    const native = new Set()
+    for (const row of source.sessions) {
+      if (!isNonEmptyString(row?.id) || !isNonEmptyString(row.canonicalId) || native.has(row.id)) {
+        throw new UsageError(`invalid or duplicate session in ${source.id}`)
+      }
+      native.add(row.id)
+      expected.add(row.canonicalId)
+    }
+  }
+  const reviewed = new Set()
+  if (!Array.isArray(raw.reviewed)) throw new UsageError('retro.reviewed must list each session id and its evidence')
+  for (const row of raw.reviewed) {
+    if (!isNonEmptyString(row?.id) || !isNonEmptyString(row.evidence)) throw new UsageError('each reviewed session requires id and evidence')
+    if (reviewed.has(row.id)) fail(`duplicate review: ${row.id}`)
+    if (!expected.has(row.id)) fail(`unknown session: ${row.id}`)
+    reviewed.add(row.id)
+  }
+  for (const id of expected) if (!reviewed.has(id)) fail(`missing session: ${id}`)
+  for (const blocker of raw.blockers) {
+    for (const ref of blocker.evidence) {
+      if (ref.startsWith('session:') && !reviewed.has(ref.slice(8))) fail(`${blocker.id} cites unreviewed ${ref}`)
+    }
+  }
+  if (raw.sessionsTotal !== expected.size || raw.sessionsReviewed !== reviewed.size || raw.sessionsReviewed !== raw.sessionsTotal) {
+    fail(`reported ${raw.sessionsReviewed}/${raw.sessionsTotal}, unique reviewed/inventory ${reviewed.size}/${expected.size}`)
+  }
+  return { sourceCount: sources.size, expected: expected.size, reviewed: reviewed.size, matched: failures.length === 0 }
+}
+
+function emptyProject() {
+  return { version: 1, criteria: [], regressionSuite: [], coupled: [], blockers: [] }
+}
+
+function validateProject(raw) {
+  if (raw?.version !== 1 || !['criteria', 'regressionSuite', 'coupled', 'blockers'].every(key => Array.isArray(raw[key]))) {
+    throw new UsageError(`${PROJECT} needs version 1 and arrays criteria, regressionSuite, coupled and blockers`)
+  }
+  const spec = validateSpec(raw, true)
+  const blockers = validateBlockers(raw.blockers)
+  for (const c of spec.criteria) {
+    if (c.kind === 'manual_gate') continue
+    if (!c.expectOutput || !c.negativeCommand || !c.negativeExit || !c.negativeOutput) {
+      throw new UsageError(`${c.id}: recorded criteria need expectOutput and a negative command, exit and output`)
+    }
+    if (c.coupled.length) throw new UsageError(`${c.id}: use top-level conditional coupled rules for persistent checks`)
+  }
+  for (const reg of spec.regressionSuite) {
+    if (!reg.expectOutput) throw new UsageError(`${reg.id}: recorded regressions need expectOutput`)
+  }
+  for (const rule of spec.coupledRules) {
+    if (!rule.when || !isNonEmptyString(rule.command) || !rule.expectOutput) throw new UsageError('recorded coupled rules need when, command and expectOutput')
+  }
+  for (const b of blockers) {
+    if (b.guardCommand && (!b.guardExpectOutput || !b.guardNegativeCommand || !b.negativeExit || !b.negativeOutput)) {
+      throw new UsageError(`${b.id}: recorded guards need guardExpectOutput and a negative command, exit and output`)
+    }
+  }
+}
+
+function preserves(key, prior, next) {
+  if (isDeepStrictEqual(prior, next)) return true
+  if (!next) return false
+  if (key === 'criteria' && prior.kind === 'manual_gate' && prior.pendingReason && next.signedOffBy && next.evidence) {
+    const { pendingReason, ...previous } = prior
+    const { signedOffBy, evidence, ...current } = next
+    return isDeepStrictEqual(previous, current)
+  }
+  if (key !== 'blockers') return false
+  const { occurrences, severity, reworkRounds, evidence, ...frozen } = prior
+  if (next.guardCommand) {
+    delete frozen.waivedBy
+    delete frozen.trackingRef
+  }
+  return next.occurrences >= occurrences && next.severity <= severity && (next.reworkRounds ?? 0) >= (reworkRounds ?? 0)
+    && evidence.every(ref => next.evidence.includes(ref))
+    && Object.entries(frozen).every(([field, value]) => isDeepStrictEqual(value, next[field]))
+}
+
+function compareRules(prior, current, origin, failures) {
+  for (const key of ['criteria', 'regressionSuite', 'blockers']) {
+    const byId = new Map(current[key].map(item => [item.id, item]))
+    for (const item of prior[key]) {
+      if (!preserves(key, item, byId.get(item.id))) {
+        failures.push({ id: item.id, reason: 'frozen_rule_changed', detail: `${key} removed or changed since ${origin}` })
+      }
+    }
+  }
+  for (const rule of prior.coupled) {
+    if (!current.coupled.some(item => isDeepStrictEqual(item, rule))) {
+      failures.push({ id: 'coupled', reason: 'frozen_rule_changed', detail: `coupled rule removed or changed since ${origin}` })
+    }
+  }
+}
+
+function loadProject(root, base, inGit, failures, requireCommitted) {
+  const path = join(root, PROJECT)
+  const stat = lstatSync(path, { throwIfNoEntry: false })
+  if (stat && (!stat.isFile() || canonicalizePath(path) !== path)) throw new UsageError(`${PROJECT} must be a regular file inside the repository`)
+  const current = stat ? readJson(path, PROJECT) : emptyProject()
+  validateProject(current)
+  if (inGit) {
+    const prefix = git(root, ['rev-parse', '--show-prefix']).trimEnd()
+    if (prefix && (stat || git(root, ['ls-tree', '--full-tree', 'HEAD', '--', PROJECT]).trim())) {
+      throw new UsageError('use the repository root for project checks')
+    }
+    if (requireCommitted && !git(root, ['ls-tree', 'HEAD', '--', PROJECT]).trim()) {
+      failures.push({ id: PROJECT, reason: 'uncommitted_project', detail: 'commit the reviewed project file before release' })
+    }
+    const refs = new Set(['HEAD'])
+    for (const change of git(root, ['rev-list', '-2', 'HEAD', '--', PROJECT]).trim().split('\n')) {
+      if (change) refs.add(change)
+    }
+    if (base) {
+      refs.add(base)
+      const revisions = git(root, ['rev-list', `${base}..HEAD`, '--', PROJECT]).trim().split('\n').filter(Boolean)
+      for (const rev of revisions) refs.add(rev)
+    }
+    const seen = new Set()
+    for (const ref of refs) {
+      const blob = git(root, ['ls-tree', ref, '--', PROJECT]).split('\t')[0]
+      if (!blob || seen.has(blob)) continue
+      seen.add(blob)
+      let prior
+      try {
+        prior = JSON.parse(git(root, ['show', `${ref}:${prefix}${PROJECT}`]))
+      } catch {
+        throw new UsageError(`cannot read ${PROJECT} at ${ref}`)
+      }
+      validateProject(prior)
+      compareRules(prior, current, ref, failures)
+      if (!stat) failures.push({ id: PROJECT, reason: 'missing_project', detail: `deleted since ${ref}` })
+    }
+  }
+  return current
+}
+
+function accumulateBlocker(prior, item) {
+  const evidence = [...new Set([...prior.evidence, ...item.evidence])]
+  const newSession = item.evidence.some(ref => ref.startsWith('session:') && !prior.evidence.includes(ref))
+  const independent = item.evidence.every(ref => !prior.evidence.includes(ref))
+  const occurrences = independent ? prior.occurrences + item.occurrences
+    : Math.max(prior.occurrences + Number(newSession), item.occurrences)
+  const merged = {
+    ...prior, ...item, evidence, occurrences,
+    severity: prior.severity < item.severity ? prior.severity : item.severity,
+    ...(item.reworkRounds !== undefined && { reworkRounds: Math.max(prior.reworkRounds ?? 0, item.reworkRounds) }),
+  }
+  if (item.guardCommand) {
+    delete merged.waivedBy
+    delete merged.trackingRef
+  }
+  return merged
+}
+
+function combine(project, input, failures) {
+  const result = { version: 1 }
+  for (const key of ['criteria', 'regressionSuite', 'blockers']) {
+    const byId = new Map(project[key].map(item => [item.id, item]))
+    for (const item of input[key] ?? []) {
+      const prior = byId.get(item.id)
+      byId.set(item.id, key === 'blockers' && prior ? accumulateBlocker(prior, item) : item)
+    }
+    result[key] = [...byId.values()]
+  }
+  result.coupled = [...project.coupled]
+  for (const rule of input.coupled ?? []) {
+    if (!result.coupled.some(r => isDeepStrictEqual(r, rule))) result.coupled.push(rule)
+  }
+  compareRules(project, result, PROJECT, failures)
+  return result
+}
+
+function saveProject(root, current, next) {
+  validateProject(next)
+  const path = join(root, PROJECT)
+  const dir = dirname(path)
+  if (canonicalizePath(dir) !== dir) throw new UsageError(`${dir} must not be a symlink`)
+  mkdirSync(dir, { recursive: true })
+  const lock = path + '.lock'
+  try {
+    writeFileSync(lock, JSON.stringify(next, null, 2) + '\n', { flag: 'wx' })
+  } catch (error) {
+    throw new UsageError(`cannot lock ${PROJECT}: ${error.message}`)
+  }
+  try {
+    const disk = existsSync(path) ? readJson(path, PROJECT) : emptyProject()
+    if (!isDeepStrictEqual(disk, current)) throw new UsageError(`${PROJECT} changed during registration. Retry with the latest rules`)
+    renameSync(lock, path)
+  } finally {
+    rmSync(lock, { force: true })
+  }
+}
+function checkCommand(run, check, timeout) {
+  const errors = []
+  if (run.timedOut) errors.push(`timed out after ${timeout}ms`)
+  else if (run.error) errors.push(run.error)
+  else if (run.signal) errors.push(`terminated by ${run.signal}`)
+  else if (run.exitCode !== (check.expectExit ?? 0)) errors.push(`expected exit ${check.expectExit ?? 0}, got ${run.exitCode}`)
+  if (check.expectOutput && !matchesOutput(check.expectOutput, run.fullOutput)) errors.push(`output missing expected match ${check.expectOutput.raw}`)
+  if (check.notOutput && matchesOutput(check.notOutput, run.fullOutput)) errors.push(`output matched forbidden pattern ${check.notOutput.raw}`)
+  return errors
+}
+
+function checkNegative(execute, command, check, required, errors) {
+  if (!command) {
+    if (required) errors.push('missing_negative_control: negativeCommand is required')
+    return null
+  }
+  const run = execute(command)
+  if (run.timedOut || run.error || run.signal || run.exitCode === null || run.exitCode >= 126) {
+    errors.push(`negative_execution_failed: ${run.error ?? run.signal ?? run.exitCode}`)
+  } else if (run.exitCode === 0) {
+    errors.push('tautological_guard: negativeCommand exited 0 instead of failing')
+  } else if (!check.negativeExit || !check.negativeOutput) {
+    errors.push('missing_negative_proof: declare the expected negative exit and diagnostic')
+  } else if (run.exitCode !== check.negativeExit || !matchesOutput(check.negativeOutput, run.fullOutput)) {
+    errors.push(`wrong_negative_failure: expected exit ${check.negativeExit} and ${check.negativeOutput.raw}, got ${run.exitCode}`)
+  }
+  return { exitCode: run.exitCode, timedOut: run.timedOut, signal: run.signal, output: run.output }
+}
+
+function checkGuards(blockers, execute, timeout, failures) {
+  return blockers.map(b => {
+    const requiresGuard = b.severity === 'P0' || b.occurrences >= 2 || b.reworkRounds >= 3
+    const errors = []
+    let negative = null
+    if (b.guardCommand) {
+      const run = execute(b.guardCommand)
+      if (!b.guardExpectOutput) errors.push('guard_failed: guardExpectOutput is required')
+      for (const error of checkCommand(run, { expectOutput: b.guardExpectOutput }, timeout)) errors.push('guard_failed: ' + error)
+      negative = checkNegative(execute, b.guardNegativeCommand, b, true, errors)
+    } else if (requiresGuard && !b.waived) {
+      errors.push(`unclosed_blocker: ${b.severity} requires guardCommand or waivedBy+trackingRef`)
+    }
+    for (const detail of errors) failures.push({ id: b.id, reason: detail.split(':')[0], detail })
+    return { id: b.id, category: b.category, severity: b.severity, requiresGuard, guarded: !!b.guardCommand && !errors.length,
+      negative, waived: b.waived, waivedBy: b.waivedBy, trackingRef: b.trackingRef, ok: !errors.length, failures: errors }
+  })
+}
+
+function checkSpec(spec, options, changed, execute, failures) {
+  const pendingManualGates = []
+  const criteria = []
+  const regressionSuite = []
+  let manualSigned = 0
+  let executedTotal = 0
+  let executedPassed = 0
+  if (changed === null && (spec.coupledRules.length || spec.criteria.some(c => c.coupled?.length))) {
+    failures.push({ id: 'coupled', reason: 'missing_base', detail: '--base was omitted for coupled rules' })
+  }
+  for (const c of spec.criteria) {
+    if (c.kind === 'manual_gate') {
+      if (c.signedOff) manualSigned++
+      else {
+        pendingManualGates.push({ id: c.id, inspector: c.inspector, pendingReason: c.pendingReason })
+        if (options.requireSignoff) failures.push({ id: c.id, reason: 'unsigned_manual_gate', detail: `awaiting sign-off by ${c.inspector}: ${c.pendingReason}` })
+      }
+      criteria.push({ id: c.id, kind: c.kind, ok: c.signedOff || !options.requireSignoff, passed: c.signedOff, signedOff: c.signedOff })
+      continue
+    }
+    executedTotal++
+    const run = execute(c.command)
+    const reasons = checkCommand(run, c, options.timeoutMs)
+    const negative = checkNegative(execute, c.negativeCommand, c, options.requireNegativeControls || c.requireNegative, reasons)
+    for (const rule of c.coupled) {
+      if (changed && !changed.present.some(f => rule.regex.test(f))) reasons.push(`missing_coupled_change: expected changed file matching ${rule.pattern}`)
+    }
+    if (!reasons.length) executedPassed++
+    for (const detail of reasons) failures.push({ id: c.id, reason: detail.includes(':') ? detail.split(':')[0] : 'criterion_failed', detail })
+    criteria.push({ id: c.id, kind: 'executed', ok: !reasons.length, exitCode: run.exitCode, negative, failures: reasons })
+  }
+  if (changed) {
+    for (const [idx, rule] of spec.coupledRules.entries()) {
+      if (rule.when && !rule.when.some(w => changed.all.some(f => w.regex.test(f)))) continue
+      const id = `coupled[${idx}]`
+      for (const req of rule.require) {
+        if (!changed.present.some(f => req.regex.test(f))) {
+          failures.push({ id, reason: 'missing_coupled_change', detail: `expected changed file matching ${req.pattern}${rule.reason ? ' (' + rule.reason + ')' : ''}` })
+        }
+      }
+      if (!isNonEmptyString(rule.command) || !rule.expectOutput) {
+        failures.push({ id, reason: 'missing_coupled_proof', detail: 'check the content with command and expectOutput' })
+      } else {
+        for (const detail of checkCommand(execute(rule.command), rule, options.timeoutMs)) failures.push({ id, reason: 'coupled_content_failed', detail })
+      }
+    }
+  }
+  for (const reg of spec.regressionSuite) {
+    const run = execute(reg.command)
+    const reasons = checkCommand(run, reg, options.timeoutMs)
+    for (const detail of reasons) failures.push({ id: `regression:${reg.id}`, reason: 'regression_failed', detail })
+    regressionSuite.push({ id: reg.id, round: reg.round, ok: !reasons.length, exitCode: run.exitCode, failures: reasons })
+  }
+  return { criteria, executedPassed, executedTotal, regressionSuite, regressionPassed: regressionSuite.filter(r => r.ok).length,
+    regressionTotal: regressionSuite.length, manualSigned, manualPending: pendingManualGates.length, pendingManualGates }
+}
+
+function report(options, root, payload) {
+  writeOutIfRequested(options, root, payload)
+  if (options.json) console.log(JSON.stringify(payload, null, 2))
+  else {
+    const label = options.preview ? 'preview only' : options.mode
+    const log = payload.ok ? console.log : console.error
+    if (payload.recorded) {
+      log(`Registered in ${PROJECT}. No checks ran. Review and commit it, then run --project --base <ref>.`)
+    } else if (payload.executedTotal !== undefined) {
+      log(`verify-acceptance (${label}): ${payload.executedPassed}/${payload.executedTotal} executed criterion/criteria and ${payload.regressionPassed}/${payload.regressionTotal} regression check(s) passed; manual gates: ${payload.manualSigned} signed, ${payload.manualPending} pending`)
+    }
+    if (payload.coverage) log(`Session reconciliation: ${payload.coverage.reviewed}/${payload.coverage.expected} IDs, matched=${payload.coverage.matched}`)
+    for (const b of payload.blockers ?? []) {
+      if (b.waived) log(`Waiver [${b.id}] ${b.waivedBy}: ${b.trackingRef}`)
+    }
+    for (const gate of payload.pendingManualGates ?? []) console.error(`verify-acceptance pending [${gate.id}] (inspector=${gate.inspector}): ${gate.pendingReason}`)
+    for (const f of payload.failures) console.error(`verify-acceptance failed [${f.id}] (${f.reason}): ${f.detail}`)
+    if (payload.runtimeDrift && !payload.runtimeDrift.clean) printDrift('verify-acceptance (worktree mutated during execution)', payload.runtimeDrift)
+    if (payload.snapshotDrift && !payload.snapshotDrift.clean) printDrift('verify-acceptance (--check-snapshot)', payload.snapshotDrift)
+    log(`verify-acceptance (${label}): ok=${payload.ok}, ready=${payload.ready}`)
+  }
+  return payload.ok ? 0 : 1
+}
 function main() {
   const options = readCliOptions(process.argv.slice(2))
   if (options.help) {
@@ -664,208 +1049,62 @@ function main() {
   const checkSnap = options.checkSnapshot !== undefined ? loadSnapshot(options.checkSnapshot) : null
   const inGit = isGitWorkTree(root)
   if (options.requireClean && !inGit) throw new UsageError('--require-clean needs a Git work tree')
-  const preCleanOk = !options.requireClean || git(root, ['status', '--porcelain=v1', '-z']).length === 0
+  const failures = []
+  const payload = { mode: options.mode, ok: false, ready: false, preview: !!options.preview, failures, warnings: [] }
+  const base = options.base !== undefined ? mergeBaseFor(root, options.base) : null
+  if ((options.mode === 'project' || options.record) && (!inGit || git(root, ['rev-parse', '--show-prefix']).trim())) {
+    throw new UsageError('use the Git repository root for --project or --record')
+  }
+  const project = loadProject(root, base, inGit, failures, options.mode === 'project')
+  let input = {}
+  if (options.mode === 'spec') {
+    input = readJson(options.spec, 'spec')
+    validateSpec(input)
+    if (input.blockers !== undefined) throw new UsageError('use --retro for blockers')
+  } else if (options.mode === 'retro') {
+    const raw = readJson(options.retro, 'retro')
+    validateRetro(raw)
+    const inventory = readJson(options.inventory, 'inventory')
+    const coverage = checkCoverage(raw, inventory, failures)
+    Object.assign(payload, { scope: raw.scope, sessionsTotal: raw.sessionsTotal, sessionsReviewed: raw.sessionsReviewed, coverage })
+    input = { blockers: raw.blockers }
+  } else if (!project.criteria.length && !project.regressionSuite.length && !project.blockers.length) {
+    failures.push({ id: PROJECT, reason: 'missing_project', detail: 'no recorded checks' })
+  }
+  const merged = combine(project, input, failures)
+  if (failures.length) return report(options, root, payload)
+  if (options.record) {
+    saveProject(root, project, merged)
+    return report(options, root, { ...payload, ok: true, recorded: true })
+  }
+  if (!options.preview && !isDeepStrictEqual(merged, project)) {
+    failures.push({ id: PROJECT, reason: 'unregistered_rule', detail: 'review and register these inputs with --record before verification' })
+    return report(options, root, payload)
+  }
+  if (options.requireClean && git(root, ['status', '--porcelain=v1', '-z']).length) {
+    failures.push({ id: 'worktree', reason: 'dirty_pre_state', detail: 'worktree was not clean before execution (--require-clean)' })
+    return report(options, root, { ...payload, preCleanOk: false })
+  }
   const preState = captureState(root)
+  const spec = validateSpec(merged, true)
+  const blockers = validateBlockers(merged.blockers)
+  const changed = base ? resolveChangedFiles(root, base) : null
   const tempDir = mkdtempSync(join(tmpdir(), 'acceptance-gate-'))
-
   try {
-    if (options.mode === 'spec') {
-      const spec = validateSpec(readJson(options.spec, 'spec'))
-      if (!preCleanOk) {
-        const payload = { ok: false, mode: 'spec', criteria: [], regressionSuite: [], pendingManualGates: [], warnings: [], failures: [{ id: 'worktree', reason: 'dirty_pre_state', detail: 'worktree was not clean before execution (--require-clean)' }], runtimeDrift: null, snapshotDrift: null, preCleanOk: false, postCleanOk: false }
-        writeOutIfRequested(options, root, payload)
-        if (options.json) console.log(JSON.stringify(payload, null, 2))
-        else console.error('verify-acceptance: worktree was not clean before execution (--require-clean); aborted before running commands')
-        return 1
-      }
-      const hasCoupled = spec.coupledRules.length > 0 || spec.criteria.some(c => c.kind === 'executed' && c.coupled.length > 0)
-      const changedFiles = options.base !== undefined ? resolveChangedFiles(root, options.base) : null
-      const warnings = []
-      if (hasCoupled && changedFiles === null) {
-        warnings.push('spec declares coupled path rules, but --base was omitted; coupled-file parity check skipped')
-      }
-
-      const failures = []
-      const criterionResults = []
-      const pendingManualGates = []
-      const regressionResults = []
-      let executedPassed = 0
-      let executedTotal = 0
-      let manualSigned = 0
-
-      for (const criterion of spec.criteria) {
-        if (criterion.kind === 'manual_gate') {
-          if (criterion.signedOff) manualSigned++
-          else {
-            pendingManualGates.push({ id: criterion.id, inspector: criterion.inspector, pendingReason: criterion.pendingReason })
-            if (options.requireSignoff) {
-              failures.push({ id: criterion.id, reason: 'unsigned_manual_gate', detail: `awaiting sign-off by ${criterion.inspector}: ${criterion.pendingReason}` })
-            }
-          }
-          criterionResults.push({ id: criterion.id, kind: 'manual_gate', ok: criterion.signedOff || !options.requireSignoff, passed: criterion.signedOff, signedOff: criterion.signedOff })
-          continue
-        }
-
-        executedTotal++
-        const run = runShell(criterion.command, root, tempDir, options.timeoutMs)
-        const reasons = []
-        if (run.timedOut) reasons.push(`timed out after ${options.timeoutMs}ms`)
-        else if (run.error) reasons.push(run.error)
-        else if (run.exitCode !== criterion.expectExit) reasons.push(`expected exit ${criterion.expectExit}, got ${run.exitCode}`)
-        if (criterion.expectOutput && !matchesOutput(criterion.expectOutput, run.fullOutput)) {
-          reasons.push(`output missing expected match ${criterion.expectOutput.raw}`)
-        }
-        if (criterion.notOutput && matchesOutput(criterion.notOutput, run.fullOutput)) {
-          reasons.push(`output matched forbidden pattern ${criterion.notOutput.raw}`)
-        }
-
-        let negativeResult = null
-        if (criterion.negativeCommand !== undefined) {
-          const neg = runShell(criterion.negativeCommand, root, tempDir, options.timeoutMs)
-          negativeResult = { exitCode: neg.exitCode, timedOut: neg.timedOut, output: neg.output }
-          if (neg.timedOut) reasons.push(`negativeCommand timed out after ${options.timeoutMs}ms`)
-          else if (neg.error) reasons.push(`negativeCommand error: ${neg.error}`)
-          else if (neg.exitCode === 0) reasons.push('tautological_guard: negativeCommand exited 0 instead of failing')
-        } else if (options.requireNegativeControls || criterion.requireNegative) {
-          reasons.push('missing_negative_control: negativeCommand is required')
-        }
-
-        if (changedFiles !== null && criterion.coupled.length > 0) {
-          for (const rule of criterion.coupled) {
-            if (!changedFiles.present.some(f => rule.regex.test(f))) {
-              reasons.push(`missing_coupled_change: expected changed file matching ${rule.pattern}`)
-            }
-          }
-        }
-
-        if (reasons.length === 0) executedPassed++
-        for (const detail of reasons) failures.push({ id: criterion.id, reason: detail.includes(':') ? detail.split(':')[0] : 'criterion_failed', detail })
-        criterionResults.push({ id: criterion.id, kind: 'executed', ok: reasons.length === 0, exitCode: run.exitCode, negative: negativeResult, failures: reasons })
-      }
-
-      if (changedFiles !== null) {
-        for (const [idx, rule] of spec.coupledRules.entries()) {
-          const triggered = rule.when === null || rule.when.some(w => changedFiles.all.some(f => w.regex.test(f)))
-          if (!triggered) continue
-          for (const req of rule.require) {
-            if (!changedFiles.present.some(f => req.regex.test(f))) {
-              const suffix = rule.reason ? ` (${rule.reason})` : ''
-              failures.push({ id: `coupled[${idx}]`, reason: 'missing_coupled_change', detail: `expected changed file matching ${req.pattern}${suffix}` })
-            }
-          }
-        }
-      }
-
-      let regPassed = 0
-      for (const reg of spec.regressionSuite) {
-        const run = runShell(reg.command, root, tempDir, options.timeoutMs)
-        const reasons = []
-        if (run.timedOut) reasons.push(`timed out after ${options.timeoutMs}ms`)
-        else if (run.error) reasons.push(run.error)
-        else if (run.exitCode !== reg.expectExit) reasons.push(`expected exit ${reg.expectExit}, got ${run.exitCode}`)
-        if (reg.expectOutput && !matchesOutput(reg.expectOutput, run.fullOutput)) reasons.push(`output missing expected match ${reg.expectOutput.raw}`)
-        if (reg.notOutput && matchesOutput(reg.notOutput, run.fullOutput)) reasons.push(`output matched forbidden pattern ${reg.notOutput.raw}`)
-        if (reasons.length === 0) regPassed++
-        for (const detail of reasons) failures.push({ id: `regression:${reg.id}`, reason: 'regression_failed', detail })
-        regressionResults.push({ id: reg.id, round: reg.round, ok: reasons.length === 0, exitCode: run.exitCode, failures: reasons })
-      }
-
-      const postState = captureState(root)
-      const runtimeDrift = diffStates(preState, postState)
-      const snapshotDrift = checkSnap ? diffStates(checkSnap, postState) : null
-      const postCleanOk = !options.requireClean || git(root, ['status', '--porcelain=v1', '-z']).length === 0
-      const ok = failures.length === 0 && runtimeDrift.clean && (!snapshotDrift || snapshotDrift.clean) && preCleanOk && postCleanOk
-      const payload = { ok, mode: 'spec', executedPassed, executedTotal, regressionPassed: regPassed, regressionTotal: regressionResults.length, manualSigned, manualPending: pendingManualGates.length, criteria: criterionResults, regressionSuite: regressionResults, pendingManualGates, warnings, failures, runtimeDrift, snapshotDrift, preCleanOk, postCleanOk }
-      writeOutIfRequested(options, root, payload)
-
-      if (options.json) {
-        console.log(JSON.stringify(payload, null, 2))
-      } else {
-        const summary = `${executedPassed}/${executedTotal} executed criterion/criteria and ${regPassed}/${regressionResults.length} regression check(s) passed; manual gates: ${manualSigned} signed, ${pendingManualGates.length} pending`
-        if (ok) console.log(`verify-acceptance: ${summary}.`)
-        else {
-          console.error(`verify-acceptance failed: ${summary}.`)
-          for (const f of failures) console.error(`  [${f.id}] (${f.reason}): ${f.detail}`)
-          if (!runtimeDrift.clean) printDrift('verify-acceptance (worktree mutated during execution)', runtimeDrift)
-          if (snapshotDrift && !snapshotDrift.clean) printDrift('verify-acceptance (--check-snapshot)', snapshotDrift)
-          if (!postCleanOk) console.error('verify-acceptance: worktree is not clean after execution (--require-clean)')
-        }
-        for (const gate of pendingManualGates) {
-          console.error(`verify-acceptance pending [${gate.id}] (inspector=${gate.inspector}): ${gate.pendingReason}`)
-        }
-        for (const warn of warnings) console.error(`verify-acceptance warning: ${warn}`)
-      }
-      return ok ? 0 : 1
+    const execute = command => runShell(command, root, tempDir, options.timeoutMs)
+    if (options.mode !== 'retro') Object.assign(payload, checkSpec(spec, options, changed, execute, failures))
+    payload.blockers = checkGuards(blockers, execute, options.timeoutMs, failures)
+    if (options.mode === 'project' && !spec.criteria.length && !spec.regressionSuite.length && !blockers.some(b => b.guardCommand)) {
+      failures.push({ id: PROJECT, reason: 'empty_gate', detail: 'no executable checks or signed criteria' })
     }
-
-    const retro = validateRetro(readJson(options.retro, 'retro'))
-    if (!preCleanOk) {
-      const payload = { ok: false, mode: 'retro', scope: retro.scope, sessionsTotal: retro.sessionsTotal, sessionsReviewed: retro.sessionsReviewed, blockers: [], failures: [{ id: 'worktree', reason: 'dirty_pre_state', detail: 'worktree was not clean before execution (--require-clean)' }], runtimeDrift: null, snapshotDrift: null, preCleanOk: false, postCleanOk: false }
-      writeOutIfRequested(options, root, payload)
-      if (options.json) console.log(JSON.stringify(payload, null, 2))
-      else console.error('verify-acceptance: worktree was not clean before execution (--require-clean); aborted before running commands')
-      return 1
-    }
-    const failures = []
-    const blockerResults = []
-    if (retro.sessionsReviewed !== retro.sessionsTotal) {
-      failures.push({
-        id: 'coverage',
-        reason: 'incomplete_session_coverage',
-        detail: `reviewed ${retro.sessionsReviewed} of ${retro.sessionsTotal} sessions; full coverage is required`,
-      })
-    }
-
-    for (const blocker of retro.blockers) {
-      const reasons = []
-      const requiresGuard = blocker.severity === 'P0' || blocker.occurrences >= 2 || blocker.reworkRounds >= 3
-      if (blocker.guardCommand !== null) {
-        const run = runShell(blocker.guardCommand, root, tempDir, options.timeoutMs)
-        if (run.timedOut) reasons.push(`guardCommand timed out after ${options.timeoutMs}ms`)
-        else if (run.error) reasons.push(`guardCommand error: ${run.error}`)
-        else if (run.exitCode !== 0) reasons.push(`guard_failed: guardCommand exited ${run.exitCode}`)
-        if (blocker.guardNegativeCommand !== null) {
-          const neg = runShell(blocker.guardNegativeCommand, root, tempDir, options.timeoutMs)
-          if (neg.timedOut) reasons.push(`guardNegativeCommand timed out after ${options.timeoutMs}ms`)
-          else if (neg.error) reasons.push(`guardNegativeCommand error: ${neg.error}`)
-          else if (neg.exitCode === 0) reasons.push('tautological_guard: guardNegativeCommand exited 0 instead of failing')
-        }
-      } else if (requiresGuard && !blocker.waived) {
-        reasons.push(`unclosed_blocker: ${blocker.severity} (occurrences=${blocker.occurrences}, reworkRounds=${blocker.reworkRounds}) requires guardCommand or waivedBy+trackingRef`)
-      }
-      for (const detail of reasons) failures.push({ id: blocker.id, reason: detail.includes(':') ? detail.split(':')[0] : 'blocker_failed', detail })
-      blockerResults.push({
-        id: blocker.id,
-        category: blocker.category,
-        severity: blocker.severity,
-        requiresGuard,
-        guarded: blocker.guardCommand !== null,
-        waived: blocker.waived,
-        ok: reasons.length === 0,
-        failures: reasons,
-      })
-    }
-
     const postState = captureState(root)
-    const runtimeDrift = diffStates(preState, postState)
-    const snapshotDrift = checkSnap ? diffStates(checkSnap, postState) : null
-    const postCleanOk = !options.requireClean || git(root, ['status', '--porcelain=v1', '-z']).length === 0
-    const ok = failures.length === 0 && runtimeDrift.clean && (!snapshotDrift || snapshotDrift.clean) && preCleanOk && postCleanOk
-    const payload = { ok, mode: 'retro', scope: retro.scope, sessionsTotal: retro.sessionsTotal, sessionsReviewed: retro.sessionsReviewed, blockers: blockerResults, failures, runtimeDrift, snapshotDrift, preCleanOk, postCleanOk }
-    writeOutIfRequested(options, root, payload)
-
-    if (options.json) {
-      console.log(JSON.stringify(payload, null, 2))
-    } else if (ok) {
-      console.log(`verify-acceptance: retrospective verified (${retro.sessionsReviewed}/${retro.sessionsTotal} sessions, ${blockerResults.length} blocker(s)).`)
-    } else {
-      for (const f of failures) console.error(`verify-acceptance failed [${f.id}] (${f.reason}): ${f.detail}`)
-      if (!runtimeDrift.clean) printDrift('verify-acceptance (worktree mutated during execution)', runtimeDrift)
-      if (snapshotDrift && !snapshotDrift.clean) printDrift('verify-acceptance (--check-snapshot)', snapshotDrift)
-      if (!preCleanOk) console.error('verify-acceptance: worktree was not clean before execution (--require-clean)')
-      if (!postCleanOk) console.error('verify-acceptance: worktree is not clean after execution (--require-clean)')
-    }
-    return ok ? 0 : 1
+    payload.runtimeDrift = diffStates(preState, postState)
+    payload.snapshotDrift = checkSnap ? diffStates(checkSnap, postState) : null
+    payload.preCleanOk = true
+    payload.postCleanOk = !options.requireClean || postState.gitStatus === ''
+    payload.ok = !failures.length && payload.runtimeDrift.clean && (!payload.snapshotDrift || payload.snapshotDrift.clean) && payload.postCleanOk
+    payload.ready = options.mode === 'project' && payload.ok
+    return report(options, root, payload)
   } finally {
     rmSync(tempDir, { recursive: true, force: true })
   }
