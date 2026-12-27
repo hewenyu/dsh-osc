@@ -433,6 +433,9 @@ function runShell(command, root, tempDir, timeoutMs) {
   const isWin = process.platform === 'win32'
   const cmd = isWin ? (process.env.COMSPEC || 'cmd.exe') : resolvePosixShell()
   const args = isWin ? ['/d', '/s', '/c', command] : ['-e', '-o', 'pipefail', '-c', command]
+  // Shells can report a missing explicit executable as exit 1, the same as a real rejection.
+  const program = /^\s*((?:\.{1,2}\/|\/)[\w./-]+)(?=\s|$)/u.exec(command)?.[1]
+  const missing = program && !existsSync(resolve(root, program))
   const res = spawnSync(cmd, args, { cwd: root, encoding: 'utf8', env, timeout: timeoutMs, killSignal: 'SIGKILL', maxBuffer: 8 * 1024 * 1024 })
   const combined = `${res.stdout ?? ''}${res.stderr ?? ''}`
   const timedOut = res.error?.code === 'ETIMEDOUT'
@@ -440,7 +443,7 @@ function runShell(command, root, tempDir, timeoutMs) {
     exitCode: res.status,
     signal: res.signal ?? null,
     timedOut,
-    error: res.error ? res.error.message : null,
+    error: res.error?.message ?? (missing ? `executable not found: ${program}` : null),
     fullOutput: combined,
     output: combined.slice(0, 4000),
   }

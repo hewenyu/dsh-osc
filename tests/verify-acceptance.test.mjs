@@ -410,7 +410,7 @@ describe('durable acceptance', () => {
     ]) {
       const file = json('input', { criteria: [{ ...criterion, negativeCommand }] })
       const result = expectReport(repo, 1, '--preview', '--spec', file, '--require-negative-controls')
-      assert.equal(result.failures[0].reason, reason)
+      assert.equal(result.failures[0].reason, reason, JSON.stringify(result.criteria[0].negative))
       const b = { ...blocker, ...guardForFile, guardNegativeCommand: negativeCommand, guardNegativeExpectExit: 2, guardNegativeExpectOutput: 'invalid config' }
       const guard = expectReport(repo, 1, '--preview', ...review(b))
       assert.equal(guard.failures[0].reason, reason)
@@ -418,6 +418,12 @@ describe('durable acceptance', () => {
     }
     const file = json('proof', { criteria: [{ ...criterion, negativeExpectOutput: undefined }] })
     assert.equal(expectReport(repo, 1, '--preview', '--spec', file).failures[0].reason, 'missing_negative_proof')
+    const collapsed = json('missing', { criteria: [{
+      ...criterion, negativeCommand: './absent-runner || exit 1', negativeExpectExit: 1, negativeExpectOutput: 'absent-runner',
+    }] })
+    const missing = expectReport(repo, 1, '--preview', '--spec', collapsed)
+    assert.equal(missing.criteria[0].negative.exitCode, 1)
+    assert.equal(missing.failures[0].reason, 'negative_execution_failed')
     const good = expectReport(repo, 0, '--preview', '--spec', json('good', { criteria: [criterion] }))
     assert.equal(good.ready, false)
     assert.equal(good.criteria[0].negative.exitCode, 2)
