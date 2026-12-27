@@ -22,5 +22,8 @@
   "skills/unslop/references/prose-unslop.md": 1000,
   "skills/adversarial-review/SKILL.md": 800,
   "skills/adversarial-review/references/interrogate-protocol.md": 1000,
-  "skills/adversarial-review/references/blast-radius-proof.md": 1000
+  "skills/adversarial-review/references/blast-radius-proof.md": 1000,
+  "skills/acceptance-gate/SKILL.md": 800,
+  "skills/acceptance-gate/references/acceptance-matrix-and-proof.md": 1000,
+  "skills/acceptance-gate/references/session-retrospective-loop.md": 1000
 }

@@ -1,0 +1,99 @@
+{
+  "version": 1,
+  "criteria": [
+    {
+      "id": "relative-links",
+      "requirement": "Resolve local Markdown links and reject missing destinations.",
+      "command": "node skills/sustainable-engineering/scripts/verify-md-links.mjs",
+      "expectOutput": "Markdown file(s) resolve",
+      "negativeCommand": "dir=$(mktemp -d); printf '%s\\n' '[missing](removed.md)' > \"$dir/README.md\"; node skills/sustainable-engineering/scripts/verify-md-links.mjs --root \"$dir\"",
+      "negativeExpectExit": 1,
+      "negativeExpectOutput": "removed.md -> missing removed.md"
+    }
+  ],
+  "regressionSuite": [
+    {
+      "id": "pr1-delegation",
+      "round": 1,
+      "command": "node --test --test-reporter=tap --test-name-pattern=\"validates AGENTS.md and CLAUDE.md delegation\" tests/verify-governance-tree.test.mjs",
+      "expectOutput": "ok 1 - validates AGENTS.md and CLAUDE.md delegation"
+    },
+    {
+      "id": "pr2-removed-manifest",
+      "round": 1,
+      "command": "node --test --test-reporter=tap --test-name-pattern=\"supports deleted sole manifest\" tests/docs-context.test.mjs",
+      "expectOutput": "ok 1 - supports deleted sole manifest"
+    },
+    {
+      "id": "pr3-suppression-comments",
+      "round": 1,
+      "description": "Catch unexplained suppressions in JSDoc and plain block comments (PR #3).",
+      "command": "node --test --test-reporter=tap --test-name-pattern=\"the ratchet template suppression rule\" tests/contracts.test.mjs",
+      "expectOutput": "ok 1 - the ratchet template suppression rule"
+    },
+    {
+      "id": "pr4-scope",
+      "round": 1,
+      "command": "node --test --test-reporter=tap --test-name-pattern=\"keeps localization edits scoped to touched paragraphs\" tests/contracts.test.mjs",
+      "expectOutput": "ok 1 - keeps localization edits scoped to touched paragraphs"
+    },
+    {
+      "id": "pr5-explicit-modules",
+      "round": 1,
+      "command": "NODE_OPTIONS=--no-experimental-detect-module node --test --test-reporter=tap --test-name-pattern=\"verifies real citations\" tests/verify-review-proof.test.mjs",
+      "expectOutput": "ok 1 - verifies real citations"
+    },
+    {
+      "id": "pr6-flag-semantics",
+      "round": 1,
+      "description": "Respect CLI arguments consumed before static parsing (PR #6).",
+      "command": "node --test --test-reporter=tap --test-name-pattern=\"only hard-fails flags backed\" tests/verify-governance-tree.test.mjs",
+      "expectOutput": "ok 1 - only hard-fails flags backed"
+    },
+    {
+      "id": "fresh-clone",
+      "round": 1,
+      "description": "A new checkout must retain regression checks from the previous session.",
+      "command": "node --test --test-reporter=tap --test-name-pattern=\"keeps requirements and regressions through a fresh clone\" tests/verify-acceptance.test.mjs",
+      "expectOutput": "ok 1 - keeps requirements and regressions through a fresh clone"
+    },
+    {
+      "id": "carry-retro",
+      "round": 1,
+      "description": "Re-run recorded blockers independently of the author's task list.",
+      "command": "node --test --test-reporter=tap --test-name-pattern=\"carries open and failing retro guards\" tests/verify-acceptance.test.mjs",
+      "expectOutput": "ok 1 - carries open and failing retro guards"
+    }
+  ],
+  "coupled": [
+    {
+      "when": [
+        "skills/acceptance-gate/scripts/*.mjs"
+      ],
+      "require": [
+        "tests/verify-acceptance.test.mjs"
+      ],
+      "reason": "Keep implementation and behavior tests together.",
+      "command": "node --test --test-reporter=tap --test-name-pattern=\"reconciles native aliases\" tests/verify-acceptance.test.mjs",
+      "expectOutput": "ok 1 - reconciles native aliases"
+    }
+  ],
+  "blockers": [
+    {
+      "id": "wrong-negative-failure",
+      "severity": "P1",
+      "category": "fake_green_unrun_verification",
+      "occurrences": 2,
+      "rootCause": "Missing tools and missing test modules were credited as successful controls.",
+      "evidence": [
+        "PR #7, N2 missing executable",
+        "PR #7, N3 missing module"
+      ],
+      "guardCommand": "node --test --test-reporter=tap --test-name-pattern=\"rejects missing tools\" tests/verify-acceptance.test.mjs",
+      "guardExpectOutput": "ok 1 - rejects missing tools",
+      "guardNegativeCommand": "dir=$(mktemp -d); printf '%s\\n' '{\"criteria\":[{\"id\":\"invalid\",\"requirement\":\"Reject missing tool\",\"command\":\"node --version\",\"negativeCommand\":\"./missing-test-tool\",\"negativeExpectExit\":1,\"negativeExpectOutput\":\"invalid config\"}]}' > \"$dir/spec.json\"; node skills/acceptance-gate/scripts/verify-acceptance.mjs --root \"$dir\" --preview --spec \"$dir/spec.json\"",
+      "guardNegativeExpectExit": 1,
+      "guardNegativeExpectOutput": "negative_execution_failed"
+    }
+  ]
+}

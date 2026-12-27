@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// adversarial-review v1.2.0
+// adversarial-review v1.2.1
 /**
  * verify-review-proof: deterministically validate read-only adversarial review claims.
  *
@@ -14,12 +14,12 @@
 
 import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { parseArgs } from 'node:util'
 
-const VERSION = '1.2.0'
+const VERSION = '1.2.1'
 const VALID_GRADES = new Set(['reproduced', 'verified', 'static lead'])
 const HELP = `Usage: node verify-review-proof.mjs [--root <dir>] [--timeout-ms <n>] [--json]
          (--snapshot <out-file> | --verify-clean <snapshot-file> | --verify <claims.json>)
@@ -55,9 +55,43 @@ function parsePositiveInt(value, flag) {
   return parsed
 }
 
+function canonicalizePath(targetPath) {
+  let cur = resolve(targetPath)
+  try {
+    for (let depth = 0; depth < 40; depth++) {
+      const tail = []
+      let probe = cur
+      let lstat = null
+      while (true) {
+        lstat = lstatSync(probe, { throwIfNoEntry: false })
+        if (lstat) break
+        const parent = dirname(probe)
+        if (parent === probe) return cur
+        tail.unshift(probe.slice(parent.length + (parent.endsWith(sep) ? 0 : 1)))
+        probe = parent
+      }
+      if (lstat.isSymbolicLink()) {
+        const linkTarget = readlinkSync(probe)
+        const realParent = realpathSync(dirname(probe))
+        const resolvedTarget = resolve(realParent, linkTarget)
+        cur = tail.length === 0 ? resolvedTarget : join(resolvedTarget, ...tail)
+        continue
+      }
+      const realProbe = realpathSync(probe)
+      return tail.length === 0 ? realProbe : join(realProbe, ...tail)
+    }
+  } catch (error) {
+    if (error?.code === 'ELOOP') {
+      throw new UsageError(`too many levels of symbolic links: ${targetPath}`)
+    }
+    throw error
+  }
+  throw new UsageError(`too many levels of symbolic links: ${targetPath}`)
+}
+
 function isOutsideRoot(root, filePath) {
-  const rel = relative(resolve(root), resolve(filePath))
-  return rel.startsWith('..') || isAbsolute(rel)
+  const rel = relative(canonicalizePath(root), canonicalizePath(filePath))
+  return rel !== '' && (rel.startsWith('..') || isAbsolute(rel))
 }
 
 function readCliOptions(argv) {
@@ -178,7 +212,7 @@ function captureState(root) {
         if (entry.name === '.git' || entry.name === 'node_modules') continue
         const full = join(dir, entry.name)
         if (entry.isDirectory()) walk(full)
-        else if (entry.isFile()) paths.push(relative(root, full).split(sep).join('/'))
+        else if (entry.isFile() || entry.isSymbolicLink()) paths.push(relative(root, full).split(sep).join('/'))
       }
     }
     walk(root)
@@ -187,8 +221,11 @@ function captureState(root) {
   for (const relPath of paths) {
     const abs = join(root, relPath)
     const stat = lstatSync(abs, { throwIfNoEntry: false })
-    if (!stat?.isFile()) continue
-    files[relPath] = createHash('sha256').update(readFileSync(abs)).digest('hex')
+    if (stat?.isSymbolicLink()) {
+      files[relPath] = `symlink:${createHash('sha256').update(readlinkSync(abs)).digest('hex')}`
+    } else if (stat?.isFile()) {
+      files[relPath] = createHash('sha256').update(readFileSync(abs)).digest('hex')
+    }
   }
   const gitStatus = inGit ? git(root, ['status', '--porcelain=v1', '-z']) : null
   return { root: resolve(root), files, gitStatus }

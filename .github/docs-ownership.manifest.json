@@ -12,8 +12,8 @@
       "exclude": ["skills/sustainable-engineering/scripts/*.mjs"],
       "docs": [
         "skills/sustainable-engineering/SKILL.md",
-        "README.md#2-四个正交-skill-分工",
-        "README.en.md#2-four-orthogonal-skills"
+        "README.md#2-五个正交-skill-分工",
+        "README.en.md#2-five-orthogonal-skills"
       ],
       "coupled": [
         ".claude-plugin/marketplace.json"
@@ -50,8 +50,8 @@
       "exclude": ["skills/doc-stewardship/scripts/*.mjs"],
       "docs": [
         "skills/doc-stewardship/SKILL.md",
-        "README.md#2-四个正交-skill-分工",
-        "README.en.md#2-four-orthogonal-skills"
+        "README.md#2-五个正交-skill-分工",
+        "README.en.md#2-five-orthogonal-skills"
       ],
       "coupled": [
         ".claude-plugin/marketplace.json"
@@ -87,8 +87,8 @@
       "exclude": ["skills/unslop/scripts/*.mjs"],
       "docs": [
         "skills/unslop/SKILL.md",
-        "README.md#2-四个正交-skill-分工",
-        "README.en.md#2-four-orthogonal-skills"
+        "README.md#2-五个正交-skill-分工",
+        "README.en.md#2-five-orthogonal-skills"
       ],
       "coupled": [
         ".claude-plugin/marketplace.json"
@@ -124,8 +124,8 @@
       "exclude": ["skills/adversarial-review/scripts/*.mjs"],
       "docs": [
         "skills/adversarial-review/SKILL.md",
-        "README.md#2-四个正交-skill-分工",
-        "README.en.md#2-four-orthogonal-skills"
+        "README.md#2-五个正交-skill-分工",
+        "README.en.md#2-five-orthogonal-skills"
       ],
       "coupled": [
         ".claude-plugin/marketplace.json"
@@ -153,6 +153,39 @@
         ".agents/notes/implemented/architecture/2026-12-02-unslop-and-adversarial-review-skills.md#alternatives-considered",
         ".agents/notes/implemented/architecture/2026-12-25-code-first-verification-gates.md#decision",
         ".agents/notes/implemented/architecture/2026-12-25-code-first-verification-gates.md#alternatives-considered"
+      ]
+    },
+    {
+      "id": "acceptance-gate-skill",
+      "paths": ["skills/acceptance-gate/**"],
+      "exclude": ["skills/acceptance-gate/scripts/*.mjs"],
+      "docs": [
+        "skills/acceptance-gate/SKILL.md",
+        "README.md#2-五个正交-skill-分工",
+        "README.en.md#2-five-orthogonal-skills"
+      ],
+      "coupled": [
+        ".claude-plugin/marketplace.json"
+      ],
+      "read": [
+        ".agents/notes/implemented/architecture/2026-12-27-acceptance-gate-and-session-retrospective-skill.md#decision",
+        ".agents/notes/implemented/architecture/2026-12-27-acceptance-gate-and-session-retrospective-skill.md#alternatives-considered"
+      ]
+    },
+    {
+      "id": "acceptance-gate-scripts",
+      "paths": ["skills/acceptance-gate/scripts/*.mjs"],
+      "docs": [
+        "skills/acceptance-gate/SKILL.md",
+        "README.md#-它不只是-prompt开箱即用的机械门禁",
+        "README.en.md#-not-just-prompts-zero-dependency-checks"
+      ],
+      "coupled": [
+        ".claude-plugin/marketplace.json"
+      ],
+      "read": [
+        ".agents/notes/implemented/architecture/2026-12-27-acceptance-gate-and-session-retrospective-skill.md#decision",
+        ".agents/notes/implemented/architecture/2026-12-27-acceptance-gate-and-session-retrospective-skill.md#alternatives-considered"
       ]
     },
     {

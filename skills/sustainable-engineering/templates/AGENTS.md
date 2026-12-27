@@ -20,6 +20,9 @@ node scripts/governance/verify-governance-tree.mjs
 
 ## Before designing a change
 
+<!-- If adopting acceptance-gate, put the project file and verifier in place first. Keep the next instruction only after adoption. -->
+- When this project uses `acceptance-gate`, read its committed acceptance rules before implementation. Record new counterexamples and recurring issues, review the changes, and run the project gate against the target branch before handoff.
+
 - **Query decision memory first.** On Day 1 (before governance scripts are installed), search `rg -l -i "<module or concept>" .agents/notes/{implemented,rejected,proposed} | xargs head -n 3`. Once `scripts/governance/verify-agent-notes.mjs` is installed (Week 1), also run `node scripts/governance/verify-agent-notes.mjs --for-paths <touched-paths>` for L2 candidates (`proposed/` notes are unshipped proposals, not active rules; read `#decision` or `#proposal` plus `#alternatives-considered` before full notes). Never re-propose a rejected option without new evidence that beats its recorded reason ([format](.agents/notes/README.md)).
 - **Mock only external boundaries** (network, clock, model API). Verify external state through the real entry path: the shipped CLI, server, or loader, not a hand-assembled object.
 

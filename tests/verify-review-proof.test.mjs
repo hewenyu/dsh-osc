@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
-import { join } from 'node:path'
+import { existsSync, mkdirSync, symlinkSync } from 'node:fs'
+import { join, relative } from 'node:path'
 import { describe, it } from 'node:test'
 import { commitAll, git, runReview, sandbox, write } from './helpers.mjs'
 
@@ -102,6 +103,26 @@ describe('verify-review-proof (adversarial-review)', () => {
     const outside = sandbox(t)
     write(repo, 'src/a.js', 'export const a = 1\n')
     assert.equal(runReview('verify-review-proof.mjs', ['--snapshot', join(repo, 'snap.json')], repo).code, 2)
+    const aliasDir = join(outside, 'repo-alias')
+    symlinkSync(repo, aliasDir)
+    assert.equal(runReview('verify-review-proof.mjs', ['--snapshot', join(aliasDir, 'snap.json')], repo).code, 2)
+    const dangling = join(outside, 'dangling.json')
+    symlinkSync(join(repo, 'pwn.json'), dangling)
+    assert.equal(runReview('verify-review-proof.mjs', ['--snapshot', dangling], repo).code, 2)
+    const claims = join(outside, 'claims.json')
+    write(outside, 'claims.json', JSON.stringify({ findings: [] }))
+    assert.equal(runReview('verify-review-proof.mjs', ['--verify', claims, '--out', dangling], repo).code, 2)
+    mkdirSync(join(outside, 'deep/sub'), { recursive: true })
+    mkdirSync(join(outside, 'other'))
+    symlinkSync(join(outside, 'other'), join(outside, 'deep/sub/dir-link'))
+    symlinkSync(relative(join(outside, 'other'), join(repo, 'pwn.json')), join(outside, 'other/rel-dangling.json'))
+    const relDangling = join(outside, 'deep/sub/dir-link/rel-dangling.json')
+    assert.equal(runReview('verify-review-proof.mjs', ['--snapshot', relDangling], repo).code, 2)
+    assert.equal(runReview('verify-review-proof.mjs', ['--verify', claims, '--out', relDangling], repo).code, 2)
+    const loop = join(outside, 'loop')
+    symlinkSync(loop, loop)
+    assert.equal(runReview('verify-review-proof.mjs', ['--snapshot', join(loop, 'sub/snap.json')], repo).code, 2)
+    assert.equal(existsSync(join(repo, 'pwn.json')), false)
 
     const badCases = [
       { safetyFact: { claim: 'x', proofStep: 4 } },

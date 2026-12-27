@@ -57,7 +57,7 @@ Use when a repo lacks `AGENTS.md` or has a wall of rules. Put standing behavior 
 4. **Evidence first.** Sharpen goals into observable entry-path outcomes; mock only network, clock, or model boundaries.
 5. **Implement.** Prefer clear names and types over comments; after two failed fixes on one gate, question their shared premise.
 6. **Update together:** module README or `docs/`, owning note (`proposed/` → `implemented/` when shipped; archive `Supersedes:` targets), and `AGENTS.md` if a standing rule changed.
-7. **Verify narrowly, report honestly.** Run focused tests and gates; prove new guards reject invalid cases; report only commands actually run.
+7. **Verify narrowly, report honestly.** Run focused tests and gates. Prove guards reject invalid cases for the expected reason. Where `acceptance-gate` is installed, read the committed requirements before work, register new counterexamples and run the project gate before handoff. Report only commands actually run.
 
 ## Workflow C: review a change or audit a repository
 
@@ -85,7 +85,7 @@ Zero-dependency Node.js (>= 24) scripts; `--help`, `--version`, exit `0` ok / `1
 | [verify-governance-tree.mjs](scripts/verify-governance-tree.mjs) | Delegation, scoped ref checks (`--check-refs`), postmortems, `--append-only`, `--bilingual`, dep notes, `--check-change-face` |
 | [sync-governance.mjs](scripts/sync-governance.mjs) | Version/SHA-256 drift (`--check`) and upgrade (`--apply`) for `scripts/governance/` |
 
-Templates in [templates/](templates/). Optional companions: `doc-stewardship`, `unslop`, `adversarial-review`.
+Templates in [templates/](templates/). Optional companions: `doc-stewardship`, `unslop`, `adversarial-review`, `acceptance-gate`.
 
 ## References
 

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
-import { join } from 'node:path'
+import { existsSync, mkdirSync, symlinkSync } from 'node:fs'
+import { join, relative } from 'node:path'
 import { describe, it } from 'node:test'
 import { commitAll, git, runUnslop, sandbox, write } from './helpers.mjs'
 
@@ -109,6 +110,21 @@ describe('verify-diff-hygiene (unslop)', () => {
     const snap = join(outside, 'snap.json')
     write(repo, 'src/a.js', 'export const a = 1\n')
     assert.equal(runUnslop('verify-diff-hygiene.mjs', ['--snapshot', join(repo, 'snap.json')], repo).code, 2)
+    const aliasDir = join(outside, 'repo-alias')
+    symlinkSync(repo, aliasDir)
+    assert.equal(runUnslop('verify-diff-hygiene.mjs', ['--snapshot', join(aliasDir, 'snap.json')], repo).code, 2)
+    const dangling = join(outside, 'dangling.json')
+    symlinkSync(join(repo, 'pwn.json'), dangling)
+    assert.equal(runUnslop('verify-diff-hygiene.mjs', ['--snapshot', dangling], repo).code, 2)
+    mkdirSync(join(outside, 'deep/sub'), { recursive: true })
+    mkdirSync(join(outside, 'other'))
+    symlinkSync(join(outside, 'other'), join(outside, 'deep/sub/dir-link'))
+    symlinkSync(relative(join(outside, 'other'), join(repo, 'pwn.json')), join(outside, 'other/rel-dangling.json'))
+    assert.equal(runUnslop('verify-diff-hygiene.mjs', ['--snapshot', join(outside, 'deep/sub/dir-link/rel-dangling.json')], repo).code, 2)
+    const loop = join(outside, 'loop')
+    symlinkSync(loop, loop)
+    assert.equal(runUnslop('verify-diff-hygiene.mjs', ['--snapshot', join(loop, 'sub/snap.json')], repo).code, 2)
+    assert.equal(existsSync(join(repo, 'pwn.json')), false)
     assert.equal(runUnslop('verify-diff-hygiene.mjs', ['--snapshot', snap], repo).code, 0)
     assert.equal(runUnslop('verify-diff-hygiene.mjs', ['--verify-clean', snap], repo).code, 0)
 
