@@ -329,6 +329,26 @@ describe('verify-governance-tree', () => {
       "parseArgs({ allowNegative: true, options: { color: { type: 'boolean' }, config: { type: 'string' } } })",
       '',
     ].join('\n'))
+    write(dir, 'scripts/pre-exit.mjs', [
+      "import { parseArgs } from 'node:util'",
+      "if (process.argv.includes('--version')) { console.log('1.0'); process.exit(0) }",
+      "console.log(parseArgs({ options: { strict: { type: 'boolean' } } }).values.strict)",
+      '',
+    ].join('\n'))
+    write(dir, 'scripts/pre-filter.mjs', [
+      "import { parseArgs } from 'node:util'",
+      "if (process.argv.includes('--verbose')) console.log('verbose')",
+      "const args = process.argv.slice(2).filter(arg => arg !== '--verbose')",
+      "console.log(parseArgs({ args: args, options: { strict: { type: 'boolean' } } }).values.strict)",
+      '',
+    ].join('\n'))
+    write(dir, 'scripts/direct-args.mjs', [
+      "import { parseArgs } from 'node:util'",
+      'const args = process.argv.slice(2)',
+      "const { values } = parseArgs({ args: args, options: { strict: { type: 'boolean' } } })",
+      'if (!values.strict) process.exit(1)',
+      '',
+    ].join('\n'))
     write(dir, 'packages/web/build.mjs', 'export {}\n')
     write(dir, 'check.mjs', 'export {}\n')
     write(dir, 'AGENTS.md', [
@@ -341,6 +361,9 @@ describe('verify-governance-tree', () => {
       'node scripts/multi.mjs --second',
       'node scripts/custom.mjs --dynamic',
       'node scripts/neg.mjs --no-color',
+      'node scripts/pre-exit.mjs --version',
+      'node scripts/pre-filter.mjs --verbose --strict',
+      'node scripts/direct-args.mjs --strict',
       '(cd packages/web && node build.mjs)',
       'node check.mjs',
       'cd packages/web && node build.mjs',
@@ -360,6 +383,9 @@ describe('verify-governance-tree', () => {
     assert.equal(execNode('scripts/custom.mjs', ['--dynamic']).code, 0)
     assert.equal(execNode('scripts/neg.mjs', ['--no-color']).code, 0)
     assert.notEqual(execNode('scripts/neg.mjs', ['--no-config']).code, 0)
+    assert.equal(execNode('scripts/pre-exit.mjs', ['--version']).code, 0)
+    assert.equal(execNode('scripts/pre-filter.mjs', ['--verbose', '--strict']).code, 0)
+    assert.equal(execNode('scripts/direct-args.mjs', ['--strict']).code, 0)
 
     const ok = run('verify-governance-tree.mjs', [], dir)
     assert.equal(ok.code, 0, ok.err)
@@ -368,6 +394,9 @@ describe('verify-governance-tree', () => {
     assert.match(ok.err, /skipped static check for "--strict" on scripts\/spread\.mjs/u)
     assert.match(ok.err, /skipped static check for "--second" on scripts\/multi\.mjs/u)
     assert.match(ok.err, /skipped static check for "--dynamic" on scripts\/custom\.mjs/u)
+    assert.match(ok.err, /skipped static check for "--version" on scripts\/pre-exit\.mjs/u)
+    assert.match(ok.err, /skipped static check for "--verbose" on scripts\/pre-filter\.mjs/u)
+    assert.doesNotMatch(ok.err, /direct-args\.mjs/u)
 
     write(dir, 'scripts/static.mjs', [
       "import { parseArgs } from 'node:util'",
@@ -381,6 +410,7 @@ describe('verify-governance-tree', () => {
       '```sh',
       'node scripts/static.mjs --strict',
       'node scripts/static.mjs --stric',
+      'node scripts/direct-args.mjs --stric',
       'node scripts/neg.mjs --no-config',
       'node scripts/neg.mjs --no-color',
       '(cd packages/web && node build.mjs)',
@@ -395,6 +425,7 @@ describe('verify-governance-tree', () => {
     assert.equal(bad.code, 1)
     assert.doesNotMatch(bad.err, /unknown flag "--strict"/u)
     assert.match(bad.err, /command passes unknown flag "--stric" to scripts\/static\.mjs/u)
+    assert.match(bad.err, /command passes unknown flag "--stric" to scripts\/direct-args\.mjs/u)
     assert.match(bad.err, /command passes unknown flag "--no-config" to scripts\/neg\.mjs/u)
     assert.doesNotMatch(bad.err, /unknown flag "--no-color"/u)
     assert.match(bad.err, /missing script "packages\/web\/missing\.mjs"/u)
@@ -469,5 +500,18 @@ describe('verify-governance-tree', () => {
     assert.equal(readmeRefFail.code, 1)
     assert.doesNotMatch(readmeRefFail.err, /<repo>\/docs\/example\.md/u)
     assert.match(readmeRefFail.err, /missing path "docs\/actually-missing\.md"/u)
+
+    const ratchetDir = sandbox(t)
+    const ratchetGuard = '[ ! -f scripts/governance/ratchet.config.json ] && [ ! -f scripts/governance/ratchet.baseline.json ] || node scripts/governance/ratchet-baseline.mjs'
+    write(ratchetDir, 'CLAUDE.md', '@AGENTS.md\n')
+    write(ratchetDir, 'examples/demo/ratchet.config.json', '{}\n')
+    write(ratchetDir, 'packages/web/ratchet.baseline.json', '{}\n')
+    write(ratchetDir, 'AGENTS.md', `# Root\n\n\`\`\`sh\n${ratchetGuard}\n\`\`\`\n`)
+    assert.equal(run('verify-governance-tree.mjs', [], ratchetDir).code, 0)
+    write(ratchetDir, 'AGENTS.md', '# Root\n\n```sh\nnode scripts/governance/ratchet-baseline.mjs --config examples/demo/ratchet.config.json\n```\n')
+    assert.equal(run('verify-governance-tree.mjs', [], ratchetDir).code, 1)
+    write(ratchetDir, 'AGENTS.md', `# Root\n\n\`\`\`sh\n${ratchetGuard}\n\`\`\`\n`)
+    write(ratchetDir, 'scripts/governance/ratchet.config.json', '{}\n')
+    assert.equal(run('verify-governance-tree.mjs', [], ratchetDir).code, 1)
   })
 })

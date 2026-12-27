@@ -651,19 +651,24 @@ function isInsideRoot(root, absPath) {
   return !rel.startsWith('..') && !isAbsolute(rel)
 }
 
-function stripJsComments(source) {
+function scanJsSource(source, maskLiterals = false) {
   let out = ''
   let quote = null
+  let prevSignificant = ''
+  let prevWord = ''
+  const regexPrefixes = new Set(['', '(', '[', '{', ',', ';', ':', '=', '!', '?', '&', '|', '+', '-', '*', '/', '%', '^', '~', '<', '>'])
+  const regexKeywords = new Set(['return', 'throw', 'case', 'in', 'instanceof', 'typeof', 'void', 'delete', 'new', 'yield', 'await', 'of', 'else', 'do'])
   for (let i = 0; i < source.length; i++) {
     const c = source[i]
     const n = source[i + 1]
     if (quote) {
-      out += c
       if (c === '\\' && i + 1 < source.length) {
-        out += source[++i]
+        const next = source[++i]
+        out += maskLiterals ? (next === '\n' ? ' \n' : '  ') : (c + next)
         continue
       }
       if (c === quote) quote = null
+      out += maskLiterals ? (c === '\n' ? '\n' : ' ') : c
       continue
     }
     if (c === '/' && n === '/') {
@@ -689,34 +694,9 @@ function stripJsComments(source) {
       }
       continue
     }
-    if (c === "'" || c === '"' || c === '`') quote = c
-    out += c
-  }
-  return out
-}
-
-function maskJsNonCode(code) {
-  let out = ''
-  let quote = null
-  let prevSignificant = ''
-  let prevWord = ''
-  const regexPrefixes = new Set(['', '(', '[', '{', ',', ';', ':', '=', '!', '?', '&', '|', '+', '-', '*', '/', '%', '^', '~', '<', '>'])
-  const regexKeywords = new Set(['return', 'throw', 'case', 'in', 'instanceof', 'typeof', 'void', 'delete', 'new', 'yield', 'await', 'of', 'else', 'do'])
-  for (let i = 0; i < code.length; i++) {
-    const c = code[i]
-    if (quote) {
-      if (c === '\\' && i + 1 < code.length) {
-        out += code[i + 1] === '\n' ? ' \n' : '  '
-        i++
-        continue
-      }
-      if (c === quote) quote = null
-      out += c === '\n' ? '\n' : ' '
-      continue
-    }
     if (c === "'" || c === '"' || c === '`') {
       quote = c
-      out += ' '
+      out += maskLiterals ? ' ' : c
       prevSignificant = c
       prevWord = ''
       continue
@@ -725,21 +705,21 @@ function maskJsNonCode(code) {
       let inClass = false
       let j = i + 1
       let closed = false
-      while (j < code.length && code[j] !== '\n') {
-        if (code[j] === '\\' && j + 1 < code.length) {
+      while (j < source.length && source[j] !== '\n') {
+        if (source[j] === '\\' && j + 1 < source.length) {
           j += 2
           continue
         }
-        if (code[j] === '[') inClass = true
-        else if (code[j] === ']') inClass = false
-        else if (code[j] === '/' && !inClass) {
+        if (source[j] === '[') inClass = true
+        else if (source[j] === ']') inClass = false
+        else if (source[j] === '/' && !inClass) {
           closed = true
           break
         }
         j++
       }
       if (closed) {
-        for (let k = i; k <= j; k++) out += ' '
+        out += maskLiterals ? ' '.repeat(j - i + 1) : source.slice(i, j + 1)
         i = j
         prevSignificant = '/'
         prevWord = ''
@@ -757,6 +737,14 @@ function maskJsNonCode(code) {
     }
   }
   return out
+}
+
+function stripJsComments(source) {
+  return scanJsSource(source, false)
+}
+
+function maskJsNonCode(code) {
+  return scanJsSource(code, true)
 }
 
 function findBalancedDelim(source, openIdx, openChar = '{', closeChar = '}') {
@@ -871,6 +859,58 @@ function findUtilParseArgsCallees(code) {
   return { bare, namespaces }
 }
 
+function isExclusiveCliParseArgs(code, masked, callOpenParenIdx, parenBlock, argsRaw) {
+  if (/\bimport\s*\{[^}]*\bargv\b[^}]*\}\s*from\s*(['"])(?:node:)?process\1/u.test(code)) return false
+  if (/\brequire\s*\(\s*(['"])(?:node:)?process\1\s*\)\s*\.\s*argv\b/u.test(code)) return false
+  if (/\{[^}]*\bargv\b[^}]*\}\s*=\s*(?:process\b|require\s*\(\s*(['"])(?:node:)?process\1\s*\))/u.test(code)) return false
+  if (/\bprocess\s*\[\s*['"`]argv['"`]\s*\]/u.test(code)) return false
+
+  const blankRange = (str, start, end) => `${str.slice(0, start)}${' '.repeat(end - start)}${str.slice(end)}`
+  const callEnd = callOpenParenIdx + parenBlock.length
+  const withoutParseArgs = blankRange(masked, callOpenParenIdx, callEnd)
+  const hasProcessArgv = str => /\bprocess\s*\.\s*argv\b/u.test(str)
+  const isRawSliceExpr = str => /^process\s*\.\s*argv\s*\.\s*slice\s*\(\s*2\s*\)$/u.test(str.trim())
+
+  if (argsRaw === undefined || isRawSliceExpr(argsRaw)) {
+    return !hasProcessArgv(withoutParseArgs)
+  }
+  if (!/^[A-Za-z_$][A-Za-z0-9_$]*$/u.test(argsRaw)) return false
+
+  const escapedIdent = argsRaw.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')
+  const identRe = new RegExp(`(?<![A-Za-z0-9_$.])${escapedIdent}(?![A-Za-z0-9_$])`, 'u')
+
+  const declRe = new RegExp(`\\b(?:const|let|var)\\s+${escapedIdent}\\s*=\\s*process\\s*\\.\\s*argv\\s*\\.\\s*slice\\s*\\(\\s*2\\s*\\)[ \\t]*(?:;|(?:\\r?\\n|$)(?!\\s*[.[(?|&+]))`, 'gu')
+  const decls = [...withoutParseArgs.matchAll(declRe)]
+  if (decls.length === 1) {
+    const rest = blankRange(withoutParseArgs, decls[0].index, decls[0].index + decls[0][0].length)
+    if (!hasProcessArgv(rest) && !identRe.test(rest)) return true
+  }
+
+  const fnRe = new RegExp(`\\bfunction\\s+([A-Za-z_$][A-Za-z0-9_$]*)\\s*\\(\\s*${escapedIdent}\\s*\\)\\s*\\{`, 'gu')
+  for (const fm of code.matchAll(fnRe)) {
+    const braceIdx = fm.index + fm[0].length - 1
+    const fnBody = findBalancedDelim(masked, braceIdx, '{', '}')
+    if (!fnBody || !(braceIdx < callOpenParenIdx && callEnd <= braceIdx + fnBody.length)) continue
+    if (identRe.test(withoutParseArgs.slice(braceIdx, braceIdx + fnBody.length))) return false
+    let afterHeader = blankRange(withoutParseArgs, fm.index, braceIdx)
+    const escapedFn = fm[1].replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')
+    const calls = [...afterHeader.matchAll(new RegExp(`(?<![A-Za-z0-9_$.])${escapedFn}\\s*\\(`, 'gu'))]
+    if (calls.length === 0) return false
+    let validCalls = true
+    for (const cm of calls) {
+      const openIdx = cm.index + cm[0].length - 1
+      const cp = findBalancedDelim(afterHeader, openIdx, '(', ')')
+      if (!cp || !isRawSliceExpr(cp.slice(1, -1))) {
+        validCalls = false
+        break
+      }
+      afterHeader = blankRange(afterHeader, cm.index, openIdx + cp.length)
+    }
+    if (validCalls && !hasProcessArgv(afterHeader)) return true
+  }
+  return false
+}
+
 function analyzeScriptFlags(source) {
   const code = stripJsComments(source)
   const flags = new Set()
@@ -944,6 +984,9 @@ function analyzeScriptFlags(source) {
     flags.add(`--${optName}`)
     if (allowNegative && optType === 'boolean') flags.add(`--no-${optName}`)
   }
+  if (!isExclusiveCliParseArgs(code, masked, callSites[0], parenBlock, topParsed.entries.get('args'))) {
+    return { flags, exhaustive: false, reason: 'CLI arguments inspected or transformed outside util.parseArgs' }
+  }
   return { flags, exhaustive: true, reason: 'static util.parseArgs options' }
 }
 
@@ -974,7 +1017,6 @@ function checkInstructionRefs(root, allEntries, agentsFiles, extraSelectors, exc
 
   const pkgScriptsCache = new Map()
   const scriptAnalysisCache = new Map()
-  const hasAnyRatchetFile = allEntries.some(p => /(?:^|\/)ratchet\.(?:config|baseline)\.json$/u.test(p))
   const findPackageScripts = (startDir) => {
     let dir = startDir
     while (isInsideRoot(root, dir)) {
@@ -1054,7 +1096,6 @@ function checkInstructionRefs(root, allEntries, agentsFiles, extraSelectors, exc
     return false
   }
   const hasCanonicalRatchetAdoption = (cwdDir, scriptArgs, explicitCwd) => {
-    if (hasAnyRatchetFile) return true
     if (fileExistsAt(join(root, 'scripts/governance/ratchet.config.json'))) return true
     if (fileExistsAt(join(root, 'scripts/governance/ratchet.baseline.json'))) return true
     for (let i = 0; i < scriptArgs.length; i++) {
