@@ -41,6 +41,7 @@ npx skills add hewenyu/dsh-osc -g       # 安装到用户全局
 /plugin install doc-stewardship@dsh-osc           # 可选：小模型文档管家与路径路由
 /plugin install unslop@dsh-osc                    # 可选：人话简报、术语信达雅、清注释与去 AI 腔
 /plugin install adversarial-review@dsh-osc        # 可选：只读复现审查与影响范围核查
+/plugin install acceptance-gate@dsh-osc           # 可选：交付前实证验收与全量会话复盘
 ```
 
 **Codex 与 Antigravity（手动克隆安装）**
@@ -52,12 +53,12 @@ DEST=~/.agents/skills             # Codex 用户全局；Antigravity 用 ~/.gemi
   mkdir -p "$DEST"; cp -R "$TMP/skills/sustainable-engineering" "$DEST/" )
 ```
 
-- **按需装配**：除 [sustainable-engineering](skills/sustainable-engineering/SKILL.md) 外，可单独复制 [doc-stewardship](skills/doc-stewardship/SKILL.md)、[unslop](skills/unslop/SKILL.md)、[adversarial-review](skills/adversarial-review/SKILL.md)。
+- **按需装配**：除 [sustainable-engineering](skills/sustainable-engineering/SKILL.md) 外，可单独复制 [doc-stewardship](skills/doc-stewardship/SKILL.md)、[unslop](skills/unslop/SKILL.md)、[adversarial-review](skills/adversarial-review/SKILL.md)、[acceptance-gate](skills/acceptance-gate/SKILL.md)。
 - **路径**：Codex 用 `~/.agents/skills/` 或 `<repo>/.agents/skills/`；Antigravity 用 `~/.gemini/config/skills/` 或 `<repo>/.agents/skills/`。
 
 </details>
 
-### 2. 四个正交 Skill 分工
+### 2. 五个正交 Skill 分工
 
 | Skill | 何时调用 | 核心动作 |
 |---|---|---|
@@ -65,6 +66,7 @@ DEST=~/.agents/skills             # Codex 用户全局；Antigravity 用 ~/.gemi
 | [`doc-stewardship`](skills/doc-stewardship/SKILL.md) | 小 PR 后同步与剪枝 | `docs-context.mjs` 路由、增量补漏、按职责拆分高频改动文档 |
 | [`unslop`](skills/unslop/SKILL.md) | 说人话、去机翻味、提 PR 前清稿 | 人话简报、拒“夹具/工件”硬译、晦涩注释促重构、警告转门禁、去 AI 腔 |
 | [`adversarial-review`](skills/adversarial-review/SKILL.md) | 合 PR 前挑刺与查影响 | 只读复现问题 + 除搜调用处外运行代码验证安全条件 |
+| [`acceptance-gate`](skills/acceptance-gate/SKILL.md) | 宣称完成前与返工复盘 | 1:1 需求实跑、`pipefail`、反例对照、耦合集、回归冻结、全量复盘 |
 
 ---
 
@@ -86,7 +88,7 @@ DEST=~/.agents/skills             # Codex 用户全局；Antigravity 用 ~/.gemi
 
 ## 🛠 它不只是 Prompt：开箱即用的机械门禁
 
-内置 **9 个零依赖 Node.js 24+ 脚本**（核心 6 + 文档管家 1 + `unslop` 1 + `adversarial-review` 1），可拷入 `<repo>/scripts/governance/` 接入 CI：
+内置 **10 个零依赖 Node.js 24+ 脚本**（核心 6 + 4 个配套技能各 1），可拷入 `<repo>/scripts/governance/` 接入 CI：
 
 ```text
 $ node scripts/governance/verify-doc-budgets.mjs --list
@@ -113,7 +115,8 @@ verify-diff-hygiene failed (1 blocking finding(s)):
 | [`sync-governance.mjs`](skills/sustainable-engineering/scripts/sync-governance.mjs) | 脚本版本/SHA-256 巡检 | `--check` 查漂移、`--apply` 升级 |
 | [`docs-context.mjs`](skills/doc-stewardship/scripts/docs-context.mjs) | 路由、`#锚点` 切片、`coupled`、工作集预算 | 查锚点与耦合集、超字数阻断 |
 | [`verify-diff-hygiene.mjs`](skills/unslop/scripts/verify-diff-hygiene.mjs) | 拦抑制符、横幅与裸标记 | 避开字符串/正则、快照验净 |
-| [`verify-review-proof.mjs`](skills/adversarial-review/scripts/verify-review-proof.mjs) | 校 `file:line` 并实跑复现 | 失败剔除、变动工作区即红 |
+| [`verify-review-proof.mjs`](skills/adversarial-review/scripts/verify-review-proof.mjs) | 校 `file:line` 并实跑复现 | 失败剔除、防软链逃逸与变动即红 |
+| [`verify-acceptance.mjs`](skills/acceptance-gate/scripts/verify-acceptance.mjs) | 验收矩阵、回归冻结、全量复盘 | `pipefail`、反例必败、`--base` 耦合集 |
 
 退出码：`0` 通过、`1` 违规、`2` 用法/配置错误（均支持 `--help` / `--version`）。
 
@@ -175,7 +178,8 @@ skills/
 ├── sustainable-engineering/   # SKILL.md、7 参考、13 模板、6 脚本
 ├── doc-stewardship/           # 同步剪枝与 docs-context.mjs
 ├── unslop/                    # 人话简报与 verify-diff-hygiene.mjs
-└── adversarial-review/        # 只读审查与 verify-review-proof.mjs
+├── adversarial-review/        # 只读审查与 verify-review-proof.mjs
+└── acceptance-gate/           # 验收复盘与 verify-acceptance.mjs
 tests/                         # 并行正/反向对照与隔离测试
 .agents/notes/                 # 设计决策记录
 ```
@@ -198,7 +202,7 @@ node "$S/ratchet-baseline.mjs" --root . --help
 
 按自身规则维护（[AGENTS.md](AGENTS.md)、[.agents/notes/](.agents/notes/README.md)）：
 
-- **206 项并行正/反向对照、契约一致性与隔离测试**（Node 24 CI）
+- **215 项并行正/反向对照、契约一致性与隔离测试**（Node 24 CI）
 - **Claude Code / Codex / Antigravity 三方对抗评审通过**
 
 ---

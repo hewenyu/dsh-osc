@@ -13,6 +13,7 @@ export const STEWARD_SCRIPTS = resolve(REPO, 'skills/doc-stewardship/scripts')
 export const STEWARD_TEMPLATES = resolve(STEWARD_SCRIPTS, '../templates')
 export const UNSLOP_SCRIPTS = resolve(REPO, 'skills/unslop/scripts')
 export const REVIEW_SCRIPTS = resolve(REPO, 'skills/adversarial-review/scripts')
+export const ACCEPTANCE_SCRIPTS = resolve(REPO, 'skills/acceptance-gate/scripts')
 export const NOTES = '.agents/notes'
 export const TIMEOUT = 30_000
 
@@ -42,6 +43,7 @@ export const run = (script, args, cwd, env = process.env) => runAt(SCRIPTS, scri
 export const runSteward = (script, args, cwd, env = process.env) => runAt(STEWARD_SCRIPTS, script, args, cwd, env)
 export const runUnslop = (script, args, cwd, env = process.env) => runAt(UNSLOP_SCRIPTS, script, args, cwd, env)
 export const runReview = (script, args, cwd, env = process.env) => runAt(REVIEW_SCRIPTS, script, args, cwd, env)
+export const runAcceptance = (script, args, cwd, env = process.env) => runAt(ACCEPTANCE_SCRIPTS, script, args, cwd, env)
 
 export function git(cwd, ...args) {
   const result = spawnSync('git', ['-c', 'user.email=test@example.com', '-c', 'user.name=test', '-c', 'commit.gpgsign=false', '-c', 'init.defaultBranch=main', ...args], { cwd, encoding: 'utf8', timeout: TIMEOUT })

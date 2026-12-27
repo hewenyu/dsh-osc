@@ -4,7 +4,7 @@
 
 **Keep AI-assisted repositories maintainable for years without collapsing into slop.**
 
-A stack-agnostic suite of four engineering governance Agent Skills for **Claude Code · Codex · Antigravity** and human teams<br/>
+A stack-agnostic suite of five engineering governance Agent Skills for **Claude Code · Codex · Antigravity** and human teams<br/>
 Distilled from [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) and [pstack](https://github.com/cursor/plugins/tree/main/pstack) · Zero-dependency scripts · Battle-tested across 3 agents
 
 [![Verify](https://github.com/hewenyu/dsh-osc/actions/workflows/verify.yml/badge.svg)](https://github.com/hewenyu/dsh-osc/actions/workflows/verify.yml)
@@ -41,6 +41,7 @@ npx skills add hewenyu/dsh-osc -g       # Install globally
 /plugin install doc-stewardship@dsh-osc           # Optional: small-model doc sync & path routing
 /plugin install unslop@dsh-osc                    # Optional: plain briefings, anti-calque prose & comment cleanup
 /plugin install adversarial-review@dsh-osc        # Optional: read-only breaker & blast-radius proof
+/plugin install acceptance-gate@dsh-osc           # Optional: pre-delivery acceptance & full retrospective
 ```
 
 **Codex & Antigravity (direct clone)**
@@ -52,12 +53,12 @@ DEST=~/.agents/skills             # Codex user global; use ~/.gemini/config/skil
   mkdir -p "$DEST"; cp -R "$TMP/skills/sustainable-engineering" "$DEST/" )
 ```
 
-- **Four independent skills**: Alongside [sustainable-engineering](skills/sustainable-engineering/SKILL.md), copy any subset of [doc-stewardship](skills/doc-stewardship/SKILL.md), [unslop](skills/unslop/SKILL.md), and [adversarial-review](skills/adversarial-review/SKILL.md) (zero cross-skill coupling).
+- **Five independent skills**: Alongside [sustainable-engineering](skills/sustainable-engineering/SKILL.md), copy any subset of [doc-stewardship](skills/doc-stewardship/SKILL.md), [unslop](skills/unslop/SKILL.md), [adversarial-review](skills/adversarial-review/SKILL.md), and [acceptance-gate](skills/acceptance-gate/SKILL.md) (zero cross-skill coupling).
 - **Codex & Antigravity paths**: Codex uses `~/.agents/skills/` (global) or `<repo>/.agents/skills/` (project); Antigravity uses `~/.gemini/config/skills/` (global) or `<repo>/.agents/skills/` (project).
 
 </details>
 
-### 2. Four Orthogonal Skills
+### 2. Five Orthogonal Skills
 
 | Skill | Use when | What it does |
 |---|---|---|
@@ -65,6 +66,7 @@ DEST=~/.agents/skills             # Codex user global; use ~/.gemini/config/skil
 | [`doc-stewardship`](skills/doc-stewardship/SKILL.md) | Syncing docs after small PRs or pruning hot docs | `docs-context.mjs` minimal context routing, incremental sync, responsibility-based doc splitting |
 | [`unslop`](skills/unslop/SKILL.md) | Explaining changes in plain words, fixing calques, or cleaning a PR | Plain human briefings, anti-calque localization, reshape confusing code, route contracts/why, strip AI filler |
 | [`adversarial-review`](skills/adversarial-review/SKILL.md) | Stress-testing a PR or design before merge | Plain-verdict read-only interrogation (only executed proofs survive) + beyond-`grep` blast-radius proof |
+| [`acceptance-gate`](skills/acceptance-gate/SKILL.md) | Before claiming "done" or reviewing rework | 1:1 requirement commands, `pipefail`, negative controls, coupled paths, regression freeze, full retrospective |
 
 ---
 
@@ -86,7 +88,7 @@ AI makes writing code fast, but without persistent decision memory and mechanica
 
 ## 🛠 Not Just Prompts: Zero-Dependency Checks
 
-Ships with **9 standalone Node.js 24+ scripts** (6 in `sustainable-engineering` + 1 each in `doc-stewardship`, `unslop`, and `adversarial-review`, zero external dependencies) you can run directly or copy into `<repo>/scripts/governance/`:
+Ships with **10 standalone Node.js 24+ scripts** (6 in `sustainable-engineering` + 1 each in `doc-stewardship`, `unslop`, `adversarial-review`, and `acceptance-gate`, zero external dependencies) you can run directly or copy into `<repo>/scripts/governance/`:
 
 ```text
 $ node scripts/governance/verify-doc-budgets.mjs --list
@@ -113,7 +115,8 @@ verify-diff-hygiene failed (1 blocking finding(s)):
 | [`sync-governance.mjs`](skills/sustainable-engineering/scripts/sync-governance.mjs) | Version/SHA-256 drift detection and upgrades for vendored scripts | `--check` reports drift; `--apply` upgrades cleanly |
 | [`docs-context.mjs`](skills/doc-stewardship/scripts/docs-context.mjs) | Path routing, `#anchor` slices, `coupled` contracts, working-set word budgets | Verifies anchors, counts CJK words, enforces `maxContextWords` |
 | [`verify-diff-hygiene.mjs`](skills/unslop/scripts/verify-diff-hygiene.mjs) | Blocks new `@ts-ignore`, unexplained suppressions, banners, unlinked markers | String/regex-aware lexer + `--snapshot`/`--verify-clean` |
-| [`verify-review-proof.mjs`](skills/adversarial-review/scripts/verify-review-proof.mjs) | Verifies cited `file:line` and executes claims in isolated `TMPDIR` | Drops refuted claims; fails on worktree mutation |
+| [`verify-review-proof.mjs`](skills/adversarial-review/scripts/verify-review-proof.mjs) | Verifies cited `file:line` and executes claims in isolated `TMPDIR` | Drops refuted claims; symlink-safe snapshot guard |
+| [`verify-acceptance.mjs`](skills/acceptance-gate/scripts/verify-acceptance.mjs) | Enforces acceptance matrix, regression freeze, and full retrospective | `pipefail`, failing negatives, `--base` coupled parity |
 
 All scripts support `--help` and `--version`, with uniform exit codes: `0` pass, `1` violation, `2` usage/config error.
 
@@ -149,7 +152,7 @@ See [adoption-ladder.md](skills/sustainable-engineering/references/adoption-ladd
 
 ## 🧪 Dogfooded & Tri-Agent Verified
 
-This repository maintains itself with its own rules ([AGENTS.md](AGENTS.md), [.agents/notes/](.agents/notes/README.md)), ships **206 parallel positive, negative-control, contract-parity, and isolation tests** verified on Node 24 in CI, and was stress-tested independently by **Claude Code**, **Codex**, and **Antigravity**.
+This repository maintains itself with its own rules ([AGENTS.md](AGENTS.md), [.agents/notes/](.agents/notes/README.md)), ships **215 parallel positive, negative-control, contract-parity, and isolation tests** verified on Node 24 in CI, and was stress-tested independently by **Claude Code**, **Codex**, and **Antigravity**.
 
 ## 🤝 Contributing
 

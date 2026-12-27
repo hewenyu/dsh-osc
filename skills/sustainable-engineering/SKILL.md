@@ -85,7 +85,7 @@ Zero-dependency Node.js (>= 24) scripts; `--help`, `--version`, exit `0` ok / `1
 | [verify-governance-tree.mjs](scripts/verify-governance-tree.mjs) | Delegation, scoped ref checks (`--check-refs`), postmortems, `--append-only`, `--bilingual`, dep notes, `--check-change-face` |
 | [sync-governance.mjs](scripts/sync-governance.mjs) | Version/SHA-256 drift (`--check`) and upgrade (`--apply`) for `scripts/governance/` |
 
-Templates in [templates/](templates/). Optional companions: `doc-stewardship`, `unslop`, `adversarial-review`.
+Templates in [templates/](templates/). Optional companions: `doc-stewardship`, `unslop`, `adversarial-review`, `acceptance-gate`.
 
 ## References
 

@@ -34,8 +34,8 @@ const ALL_SCRIPTS = MARKETPLACE.plugins.flatMap((plugin) => {
 })
 
 describe('every script', () => {
-  it('discovers all 9 scripts with matching per-script test suites', () => {
-    assert.equal(ALL_SCRIPTS.length, 9)
+  it('discovers all 10 scripts with matching per-script test suites', () => {
+    assert.equal(ALL_SCRIPTS.length, 10)
     for (const { script } of ALL_SCRIPTS) {
       const testPath = join(REPO, 'tests', script.replace(/\.mjs$/u, '.test.mjs'))
       assert.ok(existsSync(testPath), `missing test file ${testPath}`)
@@ -63,11 +63,11 @@ describe('every script', () => {
     })
   }
 
-  it('keeps globSource byte-identical across all 7 glob-using scripts', () => {
+  it('keeps globSource byte-identical across all 8 glob-using scripts', () => {
     const globScripts = ALL_SCRIPTS
       .map(({ dir, script }) => join(dir, script))
       .filter(filePath => readFileSync(filePath, 'utf8').includes('function globSource('))
-    assert.equal(globScripts.length, 7)
+    assert.equal(globScripts.length, 8)
     const extractGlobSource = (filePath) => {
       const src = readFileSync(filePath, 'utf8')
       const start = src.indexOf('function globSource(')
@@ -344,10 +344,10 @@ describe('templates compose into the adoption rungs', () => {
     }
   })
 
-  it('the plugin manifest exports all four independent skills with valid versions', () => {
+  it('the plugin manifest exports all five independent skills with valid versions', () => {
     const marketplace = JSON.parse(readFileSync(join(REPO, '.claude-plugin/marketplace.json'), 'utf8'))
     const names = marketplace.plugins.map(p => p.name)
-    assert.deepEqual(names, ['sustainable-engineering', 'doc-stewardship', 'unslop', 'adversarial-review'])
+    assert.deepEqual(names, ['sustainable-engineering', 'doc-stewardship', 'unslop', 'adversarial-review', 'acceptance-gate'])
     for (const plugin of marketplace.plugins) {
       assert.match(plugin.version, /^\d+\.\d+\.\d+$/u)
       assert.equal(plugin.skills.length, 1)
@@ -392,8 +392,8 @@ describe('templates compose into the adoption rungs', () => {
   })
 })
 
-describe('four-skill suite standalone isolation', () => {
-  const SKILLS = ['sustainable-engineering', 'doc-stewardship', 'unslop', 'adversarial-review']
+describe('five-skill suite standalone isolation', () => {
+  const SKILLS = ['sustainable-engineering', 'doc-stewardship', 'unslop', 'adversarial-review', 'acceptance-gate']
 
   const walkMarkdown = (dir, out = []) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -520,7 +520,7 @@ describe('four-skill suite standalone isolation', () => {
     }
     const core = counts.get('skills/sustainable-engineering/SKILL.md')
     assert.ok(core >= 900 && core <= 1500, `core SKILL.md word count ${core} outside 900..1500`)
-    for (const skill of ['doc-stewardship', 'unslop', 'adversarial-review']) {
+    for (const skill of ['doc-stewardship', 'unslop', 'adversarial-review', 'acceptance-gate']) {
       const words = counts.get(`skills/${skill}/SKILL.md`)
       assert.ok(words >= 500 && words <= 800, `${skill} SKILL.md word count ${words} outside 500..800`)
     }
@@ -547,7 +547,7 @@ describe('four-skill suite standalone isolation', () => {
         })
       }
     }
-    assert.equal(discovered.length, 9)
+    assert.equal(discovered.length, 10)
     const readmeZhLines = readFileSync(join(REPO, 'README.md'), 'utf8').split(/\r?\n/u)
     const readmeEnLines = readFileSync(join(REPO, 'README.en.md'), 'utf8').split(/\r?\n/u)
     for (const { scriptPath, testPath, skillDoc, maxBudget } of discovered) {

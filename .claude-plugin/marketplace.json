@@ -26,8 +26,8 @@
     },
     {
       "name": "unslop",
-      "version": "1.2.0",
-      "description": "Plain-language briefings, anti-calque localization, and pre-PR code/prose hygiene backed by verify-diff-hygiene.mjs: block @ts-ignore, unexplained suppressions, banners, and unlinked task markers, verify read-only snapshots, and cut AI filler.",
+      "version": "1.2.1",
+      "description": "Plain-language briefings, anti-calque localization, and pre-PR code/prose hygiene backed by verify-diff-hygiene.mjs: block @ts-ignore, unexplained suppressions, banners, and unlinked task markers, verify symlink-safe read-only snapshots, and cut AI filler.",
       "source": "./",
       "strict": false,
       "skills": ["./skills/unslop"],
@@ -35,11 +35,20 @@
     },
     {
       "name": "adversarial-review",
-      "version": "1.2.0",
-      "description": "Read-only adversarial PR/design interrogation and blast-radius proof backed by verify-review-proof.mjs: snapshot worktrees, verify cited file:line, execute Step 4/5 claims in isolated TMPDIR, and drop refuted findings.",
+      "version": "1.2.1",
+      "description": "Read-only adversarial PR/design interrogation and blast-radius proof backed by verify-review-proof.mjs: snapshot worktrees safely across symlinks, verify cited file:line, execute Step 4/5 claims in isolated TMPDIR, and drop refuted findings.",
       "source": "./",
       "strict": false,
       "skills": ["./skills/adversarial-review"],
+      "category": "development"
+    },
+    {
+      "name": "acceptance-gate",
+      "version": "1.0.0",
+      "description": "Pre-delivery acceptance matrix and 100%-coverage AI session retrospective backed by verify-acceptance.mjs: 1:1 requirement commands under pipefail, failing negative controls, --base coupled-path parity, regressionSuite freeze, explicit manual_gate sign-offs, and executed guardrails for recurring or P0 blockers.",
+      "source": "./",
+      "strict": false,
+      "skills": ["./skills/acceptance-gate"],
       "category": "development"
     }
   ]
