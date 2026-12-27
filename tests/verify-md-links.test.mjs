@@ -182,4 +182,32 @@ describe('verify-md-links', () => {
       assert.equal(res.code, 2, `expected exit 2 for ${bad}`)
     }
   })
+
+  it('handles Setext backticked headings while rejecting bare inline-code and fenced pseudo-headings', (t) => {
+    const dir = sandbox(t)
+    write(dir, 'doc.md', [
+      '[See build](#build)',
+      '',
+      '`Build`',
+      '-----',
+      '',
+      'Instructions.',
+      '',
+      '# API `foo()`',
+      '',
+      '# API `foo()`',
+      '',
+      '[first](#api-foo) [second](#api-foo-1)',
+      '',
+    ].join('\n'))
+    const ok = check(dir)
+    assert.equal(ok.code, 0, ok.err)
+
+    write(dir, 'README.md', '# Real\n\n`## Fake Anchor`\n\n```md\n## Fenced Anchor\n```\n\n`<a id="code-anchor"></a>`\n\n[broken](#fake-anchor)\n[fenced](#fenced-anchor)\n[code](#code-anchor)\n')
+    const bad = check(dir)
+    assert.equal(bad.code, 1)
+    assert.match(bad.err, /#fake-anchor/u)
+    assert.match(bad.err, /#fenced-anchor/u)
+    assert.match(bad.err, /#code-anchor/u)
+  })
 })

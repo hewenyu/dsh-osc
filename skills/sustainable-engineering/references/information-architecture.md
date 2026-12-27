@@ -14,12 +14,13 @@ Facts and rationale are separated because they decay differently. A current-stat
 
 ## AGENTS.md hierarchy
 
-- **Root `AGENTS.md`**: standing orders only. Each rule is one to three lines and links the document that owns its detail. Typical sections: one-paragraph orientation, repository layout, commands, conventions, review rules, how to edit this file. Starter: [templates/AGENTS.md](../templates/AGENTS.md).
-- **Subtree `AGENTS.md`** (`packages/AGENTS.md`, `docs/AGENTS.md`, `.agents/notes/implemented/AGENTS.md`): rules specific to that directory; never repeat root rules. Claude Code loads nested files in that subtree; agents walking only upward from startup (Antigravity, Codex outside its startup path) need root layout pointers or glob-scoped `.agents/rules/*.md`.
-- **`CLAUDE.md` imports `@AGENTS.md`** at every level with an `AGENTS.md` (one line: `@AGENTS.md`). One source serves Claude Code, Codex, and Antigravity without symlinks; point other tools (like `GEMINI.md`) via config or imports. [`verify-governance-tree.mjs`](../scripts/verify-governance-tree.mjs) blocks missing siblings, symlinks, verbatim root-rule copies in subtree files, and bilingual doc drift (`--bilingual README.md:README.en.md`).
-- **Dense rule format.** Bold lead clause, condition/exception, then link: `**Shared state has one named owner.** No module-level singletons ([why](docs/defensive-patterns.md)).`
+- **Root `AGENTS.md`**: standing orders only, 1–3 lines each linking their home (orientation, commands, conventions, editing guide). Omit static directory-tree overviews: they bloat context without improving task success. Favor direct imperatives and negative guardrails over `if`-conditionals. Starter: [templates/AGENTS.md](../templates/AGENTS.md).
+- **Subtree `AGENTS.md`** (`packages/AGENTS.md`, `docs/AGENTS.md`): directory-specific rules only; never repeat root rules. Tools walking only upward from startup need root pointers or glob-scoped `.agents/rules/*.md`.
+- **Observed vs. intended behavior.** Code and tests establish observed behavior; explicit requirements, acceptance criteria, and published contracts establish intended behavior. When they disagree, identify and report the discrepancy rather than silently discarding requirements or rewriting working code to match unverified prose.
+- **`CLAUDE.md` imports `@AGENTS.md`** at every level (one line). One source serves Claude Code, Codex, and Antigravity without symlinks. [`verify-governance-tree.mjs`](../scripts/verify-governance-tree.mjs) blocks missing siblings, symlinks, verbatim root copies, stale path/script/flag references (`AGENTS.md` by default; `--check-refs` for extra docs), and bilingual drift (`--bilingual`).
+- **Dense rule format.** Bold lead clause, condition/exception, link: `**Shared state has one named owner.** No module-level singletons ([why](docs/defensive-patterns.md)).`
 
-DeepSeek Harness keeps a ~2,000-word root file over a 50-package monorepo across ~40 rules.
+DeepSeek Harness keeps a ~2,000-word root file over a 50-package monorepo (~40 rules).
 
 ## One home per fact
 
@@ -40,7 +41,7 @@ A document describes its own subject in detail and its direct children only by p
 
 Code is checked by compilers and tests; comments are checked by nothing, so stale comments actively mislead future agents:
 
-- **Default to no comments; route every tempting comment four ways:** (1) *explains confusing code* → reshape names, functions, or types and delete the comment (never dump function-by-function narration into `docs/`); (2) *warns "do not remove / call X first"* → encode into types, tests, or a ratchet ([mechanical-enforcement.md](mechanical-enforcement.md)); (3) *module or public behavior contract* → `docs/` (single prose contract; if `docs/` and code disagree, check tests and notes to resolve whether docs drifted or code broke the contract); (4) *why and rejected options* → `.agents/notes/`. Keep comments only for external vendor/platform/protocol quirks, public SDK signature docstrings, explained linter/formatter directives, license headers, or a one-line pointer to an owning note.
+- **Default to no comments; route every tempting comment four ways:** (1) *explains confusing code* → reshape names, functions, or types and delete the comment (never dump function-by-function narration into `docs/`); (2) *warns "do not remove / call X first"* → encode into types, tests, or a ratchet ([mechanical-enforcement.md](mechanical-enforcement.md)); (3) *module or public contract* → `docs/` (report discrepancies against code/tests rather than guessing which side is right); (4) *why and rejected options* → `.agents/notes/`. Keep comments only for external quirks, public SDK docstrings, explained directives, license headers, or one-line note links.
 - **Current state only** outside postmortems, notes, and changelogs. Delete "previously", "now", "no longer", and status tags ("implemented!", "future: …").
 - **Name the exact thing, in idiomatic language.** Keep functions, files, flags, and error codes literal; never use vague metaphors ("surface", "substrate", "landscape"), AI filler ("serves as", "not just X, but Y"), or literal dictionary calques in non-English docs (software `fixture` is test data/setup, not `"夹具"`). Put default language expectations in root `AGENTS.md`, and add a small terminology table in `docs/AGENTS.md` only for domain terms that repeatedly drift.
 - **No reasoning transcripts.** Delete derivation narration, test walkthroughs, and review history.
@@ -62,7 +63,7 @@ Run this against any document an agent produced:
 
 ## Word budgets
 
-Standing documents get hard word ceilings in a manifest ([template](../templates/doc-budgets.manifest.json)) checked by [`verify-doc-budgets.mjs`](../scripts/verify-doc-budgets.mjs). Use glob defaults (`**/AGENTS.md: 600`, `docs/**/*.md: 2500`, `.agents/notes/{proposed,implemented}/**/*.md: 1200`) so parallel branches adding new docs or subtree instructions do not collide on one manifest; exact paths override globs, and the lowest matching glob wins. Reasonable starting ceilings: root `AGENTS.md` 1,200–2,000; subtree `AGENTS.md` 600; `architecture.md` 2,400. In CI, `--base` fails any raised ceiling, removed entry, or new exact override looser than a base glob unless `--allow-ceiling-change` is passed.
+Standing documents get hard word ceilings (deterministic size proxies, not exact LLM token counts) in a manifest ([template](../templates/doc-budgets.manifest.json)) checked by [`verify-doc-budgets.mjs`](../scripts/verify-doc-budgets.mjs). Use glob defaults (`**/AGENTS.md: 600`, `docs/**/*.md: 2500`, `.agents/notes/{proposed,implemented}/**/*.md: 1200`) so parallel branches adding docs or subtree rules avoid manifest conflicts; exact paths override globs, lowest glob wins. Reasonable ceilings: root `AGENTS.md` 1,200–2,000; subtree `AGENTS.md` 600; `architecture.md` 2,400. `--base` fails raised ceilings, removed entries, or looser exact overrides unless `--allow-ceiling-change` is passed.
 
 When the check fails, in this order:
 

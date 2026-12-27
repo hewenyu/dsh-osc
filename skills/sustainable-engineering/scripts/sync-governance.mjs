@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// sustainable-engineering v1.4.0
+// sustainable-engineering v1.5.0
 /**
  * sync-governance: detect version/content drift and upgrade vendored governance scripts.
  *
@@ -15,8 +15,9 @@ import { createHash } from 'node:crypto'
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { parseArgs } from 'node:util'
 
-const VERSION = '1.4.0'
+const VERSION = '1.5.0'
 const HELP = `Usage: node sync-governance.mjs [--root <dir>] [--target <dir>] [--source <dir>]...
          [--check | --apply] [--all] [--add <script.mjs>]... [--allow-empty] [--json]
 
@@ -39,7 +40,39 @@ Exit codes: 0 in sync or upgraded, 1 drift detected (--check), 2 usage, config, 
 
 class UsageError extends Error {}
 
-function parseArgs(argv) {
+function readCliOptions(argv) {
+  let parsed
+  try {
+    parsed = parseArgs({
+      args: argv,
+      strict: true,
+      tokens: true,
+      options: {
+        root: { type: 'string' },
+        target: { type: 'string' },
+        source: { type: 'string', multiple: true },
+        check: { type: 'boolean' },
+        apply: { type: 'boolean' },
+        all: { type: 'boolean' },
+        add: { type: 'string', multiple: true },
+        'allow-empty': { type: 'boolean' },
+        json: { type: 'boolean' },
+        version: { type: 'boolean' },
+        help: { type: 'boolean', short: 'h' },
+      },
+    })
+  } catch (error) {
+    if (error?.code === 'ERR_PARSE_ARGS_UNKNOWN_OPTION' || error?.code === 'ERR_PARSE_ARGS_UNEXPECTED_POSITIONAL') {
+      const tok = /'([^']+)'/u.exec(error.message)?.[1] ?? error.message
+      throw new UsageError(`unknown argument: ${tok}`)
+    }
+    if (error?.code === 'ERR_PARSE_ARGS_INVALID_OPTION_VALUE') {
+      if (error.message.includes('does not take an argument')) throw new UsageError(error.message)
+      const flag = /Option '(--?[A-Za-z0-9-]+)(?: <[^>]+>)?'/u.exec(error.message)?.[1] ?? 'option'
+      throw new UsageError(`${flag} requires a value${error.message.includes('ambiguous') ? ', not an option' : ''}`)
+    }
+    throw error
+  }
   const options = {
     root: process.cwd(),
     target: 'scripts/governance',
@@ -54,27 +87,26 @@ function parseArgs(argv) {
   }
   let explicitMode = false
   const setMode = (mode) => {
-    if (explicitMode && options.mode !== mode) throw new UsageError(`choose one mode: --check or --apply`)
+    if (explicitMode && options.mode !== mode) throw new UsageError('choose one mode: --check or --apply')
     explicitMode = true
     options.mode = mode
   }
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i]
-    if (arg === '-h' || arg === '--help') options.help = true
-    else if (arg === '--version') options.version = true
-    else if (arg === '--check') setMode('check')
-    else if (arg === '--apply') setMode('apply')
-    else if (arg === '--all') options.all = true
-    else if (arg === '--allow-empty') options.allowEmpty = true
-    else if (arg === '--json') options.json = true
-    else if (['--root', '--target', '--source', '--add'].includes(arg)) {
-      const value = argv[++i]
-      if (value === undefined || value.startsWith('-')) throw new UsageError(`${arg} requires a value`)
-      if (arg === '--root') options.root = value
-      else if (arg === '--target') options.target = value
-      else if (arg === '--source') options.sources.push(value)
-      else if (arg === '--add') options.add.push(value)
-    } else throw new UsageError(`unknown argument: ${arg}`)
+  for (const tok of parsed.tokens) {
+    if (tok.kind !== 'option') throw new UsageError(`unknown argument: ${tok.value ?? '--'}`)
+    if (tok.name === 'help') options.help = true
+    else if (tok.name === 'version') options.version = true
+    else if (tok.name === 'check') setMode('check')
+    else if (tok.name === 'apply') setMode('apply')
+    else if (tok.name === 'all') options.all = true
+    else if (tok.name === 'allow-empty') options.allowEmpty = true
+    else if (tok.name === 'json') options.json = true
+    else {
+      if (tok.value.startsWith('-')) throw new UsageError(`${tok.rawName} requires a value`)
+      if (tok.name === 'root') options.root = tok.value
+      else if (tok.name === 'target') options.target = tok.value
+      else if (tok.name === 'source') options.sources.push(tok.value)
+      else if (tok.name === 'add') options.add.push(tok.value)
+    }
   }
   return options
 }
@@ -126,7 +158,7 @@ function loadSources(sourceDirs) {
 }
 
 function main() {
-  const options = parseArgs(process.argv.slice(2))
+  const options = readCliOptions(process.argv.slice(2))
   if (options.help) {
     console.log(HELP)
     return 0

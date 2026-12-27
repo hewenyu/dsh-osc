@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// sustainable-engineering v1.4.0
+// sustainable-engineering v1.5.0
 /**
  * verify-md-links: fail when a relative Markdown link points at a missing file or heading.
  *
@@ -17,8 +17,9 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join, relative, resolve, sep } from 'node:path'
+import { parseArgs } from 'node:util'
 
-const VERSION = '1.4.0'
+const VERSION = '1.5.0'
 const DEFAULT_EXCLUDES = ['**/skills/sustainable-engineering/templates/**']
 const HELP = `Usage: node verify-md-links.mjs [--root <dir>] [--exclude <glob>]... [--no-default-excludes]
          [--no-anchors] [--allow-empty]
@@ -45,23 +46,44 @@ Exit codes: 0 ok, 1 broken links, 2 usage or environment error, or zero files sc
 
 class UsageError extends Error {}
 
-function parseArgs(argv) {
-  const options = { root: process.cwd(), exclude: [], defaultExcludes: true, anchors: true, allowEmpty: false, help: false, version: false }
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i]
-    if (arg === '-h' || arg === '--help') options.help = true
-    else if (arg === '--version') options.version = true
-    else if (arg === '--no-default-excludes') options.defaultExcludes = false
-    else if (arg === '--no-anchors') options.anchors = false
-    else if (arg === '--allow-empty') options.allowEmpty = true
-    else if (arg === '--root' || arg === '--exclude') {
-      const value = argv[++i]
-      if (value === undefined) throw new UsageError(`${arg} requires a value`)
-      if (arg === '--root') options.root = value
-      else options.exclude.push(value)
-    } else throw new UsageError(`unknown argument: ${arg}`)
+function readCliOptions(argv) {
+  let parsed
+  try {
+    parsed = parseArgs({
+      args: argv,
+      strict: true,
+      options: {
+        root: { type: 'string' },
+        exclude: { type: 'string', multiple: true },
+        'no-default-excludes': { type: 'boolean' },
+        'no-anchors': { type: 'boolean' },
+        'allow-empty': { type: 'boolean' },
+        version: { type: 'boolean' },
+        help: { type: 'boolean', short: 'h' },
+      },
+    })
+  } catch (error) {
+    if (error?.code === 'ERR_PARSE_ARGS_UNKNOWN_OPTION' || error?.code === 'ERR_PARSE_ARGS_UNEXPECTED_POSITIONAL') {
+      const tok = /'([^']+)'/u.exec(error.message)?.[1] ?? error.message
+      throw new UsageError(`unknown argument: ${tok}`)
+    }
+    if (error?.code === 'ERR_PARSE_ARGS_INVALID_OPTION_VALUE') {
+      if (error.message.includes('does not take an argument')) throw new UsageError(error.message)
+      const flag = /Option '(--?[A-Za-z0-9-]+)(?: <[^>]+>)?'/u.exec(error.message)?.[1] ?? 'option'
+      throw new UsageError(`${flag} requires a value${error.message.includes('ambiguous') ? ', not an option' : ''}`)
+    }
+    throw error
   }
-  return options
+  const values = parsed.values
+  return {
+    root: values.root ?? process.cwd(),
+    exclude: values.exclude ?? [],
+    defaultExcludes: !values['no-default-excludes'],
+    anchors: !values['no-anchors'],
+    allowEmpty: Boolean(values['allow-empty']),
+    help: Boolean(values.help),
+    version: Boolean(values.version),
+  }
 }
 
 function globSource(glob, inBrace = false) {
@@ -138,12 +160,7 @@ function listMarkdown(root) {
 const FENCE = /^\s{0,3}(`{3,}|~{3,})/u
 const LIST_ITEM = /^\s{0,3}(?:[-*+]|\d{1,9}[.)])(?:\s|$)/u
 
-/**
- * Blank everything that is not rendered prose: front matter, fenced and indented code blocks,
- * HTML comments, and inline code. Line count and positions are preserved. With keepCodeText,
- * inline code keeps its text and loses only its backticks, as a rendered heading does.
- */
-function visibleText(text, { keepCodeText = false } = {}) {
+function visibleBlocks(text) {
   const lines = text.split(/\r?\n/u)
   let frontMatterEnd = 0
   if (lines[0] === '---') {
@@ -213,9 +230,20 @@ function visibleText(text, { keepCodeText = false } = {}) {
       previousBlank = false
     }
   })
-  const joined = out.join('\n')
-  if (keepCodeText) return joined.replace(/(`+)([^`\n][\s\S]*?)\1/gu, '$2')
-  return joined.replace(/(`+)[^`\n][\s\S]*?\1/gu, match => match.replace(/[^\n]/gu, ' '))
+  return out
+}
+
+function unwrapInlineCode(text) {
+  return text.replace(/(`+)([^`\n][\s\S]*?)\1/gu, '$2')
+}
+
+function blankInlineCode(text) {
+  return text.replace(/(`+)[^`\n][\s\S]*?\1/gu, match => match.replace(/[^\n]/gu, ' '))
+}
+
+/** Blank everything that is not rendered prose while preserving line count and positions. */
+function visibleText(text) {
+  return blankInlineCode(visibleBlocks(text).join('\n'))
 }
 
 /** GitHub heading slug: lowercase, drop punctuation except `-` and `_`, spaces become `-`. */
@@ -245,17 +273,21 @@ function anchorsOf(file) {
     occurrences.set(id, 0)
     anchors.add(id)
   }
-  const lines = visibleText(readFileSync(file, 'utf8'), { keepCodeText: true }).split('\n')
+  const blockLines = visibleBlocks(readFileSync(file, 'utf8'))
+  const noCodeLines = blankInlineCode(blockLines.join('\n')).split('\n')
   const isParagraph = line => line.trim() !== '' && !/^\s{0,3}(?:#{1,6}(?:\s|$)|>|\||(?:=+|-+)\s*$)/u.test(line) && !LIST_ITEM.test(line)
-  lines.forEach((line, index) => {
-    const heading = /^\s{0,3}#{1,6}\s+(.*?)(?:\s+#+)?\s*$/u.exec(line)
-    if (heading) addHeading(heading[1])
-    else if (/^\s{0,3}(?:=+|-+)\s*$/u.test(line) && index > 0 && isParagraph(lines[index - 1])) {
+  blockLines.forEach((line, index) => {
+    const heading = /^\s{0,3}#{1,6}(?:\s+(.*?))?(?:\s+#+)?\s*$/u.exec(line)
+    if (heading) {
+      addHeading(unwrapInlineCode(heading[1] ?? ''))
+    } else if (/^\s{0,3}(?:=+|-+)\s*$/u.test(line) && index > 0 && isParagraph(blockLines[index - 1])) {
       let start = index - 1
-      while (start > 0 && isParagraph(lines[start - 1])) start--
-      addHeading(lines.slice(start, index).map(item => item.trim()).join(' '))
+      while (start > 0 && isParagraph(blockLines[start - 1])) start--
+      addHeading(unwrapInlineCode(blockLines.slice(start, index).map(item => item.trim()).join(' ')))
     }
-    for (const match of line.matchAll(/<a\s+[^>]*(?:id|name)=["']([^"']+)["']/giu)) anchors.add(match[1].toLowerCase())
+    for (const match of (noCodeLines[index] ?? '').matchAll(/<a\s+[^>]*(?:id|name)=["']([^"']+)["']/giu)) {
+      anchors.add(match[1].toLowerCase())
+    }
   })
   anchorCache.set(file, anchors)
   return anchors
@@ -353,7 +385,7 @@ function linkTargets(text) {
 }
 
 function main() {
-  const options = parseArgs(process.argv.slice(2))
+  const options = readCliOptions(process.argv.slice(2))
   if (options.help) {
     console.log(HELP)
     return 0

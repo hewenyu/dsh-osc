@@ -1,6 +1,7 @@
 # Agent Note: Integrate plain-human briefings and anti-calque localization into existing skills
 
 Status: implemented
+Touches: skills/unslop/SKILL.md, skills/unslop/references/**, skills/doc-stewardship/SKILL.md, skills/doc-stewardship/references/**, skills/sustainable-engineering/SKILL.md, skills/sustainable-engineering/templates/AGENTS.md, AGENTS.md
 
 ## Problem
 
@@ -30,4 +31,4 @@ Keep the four-skill topology and integrate plain-human briefings (**达**) and i
 
 - New repositories adopting `templates/AGENTS.md` and existing repositories merging its two new standing rules prevent everyday calques and jargon-first replies without loading a skill on every turn.
 - `unslop` safely handles both read-only human explanations/rewrites and mutating doc or PR cleanups while preserving zero cross-skill link coupling.
-- `tests/scripts.test.mjs` verifies that every `skills/*/references/*.md` file is both budgeted in `.github/doc-budgets.manifest.json` and linked from its owning `SKILL.md`.
+- `tests/contracts.test.mjs` verifies that every `skills/*/references/*.md` file is both budgeted in `.github/doc-budgets.manifest.json` and linked from its owning `SKILL.md`.

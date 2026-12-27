@@ -1,6 +1,7 @@
 # Agent Note: Glob default budgets with effective-ceiling monotonicity guards
 
 Status: implemented
+Touches: skills/sustainable-engineering/scripts/verify-doc-budgets.mjs, skills/sustainable-engineering/templates/doc-budgets.manifest.json, .github/doc-budgets.manifest.json, tests/verify-doc-budgets.test.mjs
 
 ## Problem
 

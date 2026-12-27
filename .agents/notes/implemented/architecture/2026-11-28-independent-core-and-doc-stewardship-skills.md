@@ -1,6 +1,7 @@
 # Agent Note: Ship doc-stewardship as an independent companion skill alongside sustainable-engineering
 
 Status: implemented
+Touches: skills/sustainable-engineering/SKILL.md, skills/doc-stewardship/**, .claude-plugin/marketplace.json, .github/doc-budgets.manifest.json
 
 ## Problem
 
@@ -10,8 +11,9 @@ Teams running multi-agent pipelines with mixed model sizes assign dedicated low-
 
 Organize `dsh-osc` as two independently installable skills under `skills/`:
 
-- `skills/sustainable-engineering/` (900–1,500 words, 7 references, 4 scripts): universal repository governance (`AGENTS.md`, decision notes, glob budgets, ratchets, defensive habits, vertical slicing, postmortems).
+- `skills/sustainable-engineering/` (900–1,500 words, 7 references, 6 scripts): universal repository governance (`AGENTS.md`, decision notes, glob budgets, ratchets, defensive habits, vertical slicing, postmortems).
 - `skills/doc-stewardship/` (500–800 words, 2 references, 1 script `docs-context.mjs`, 1 template): incremental post-PR doc sync, periodic pruning, and declared path-to-doc context routing.
+- Subsequently extended to four independent skills (`unslop`, `adversarial-review`) in [2026-12-02-unslop-and-adversarial-review-skills.md](2026-12-02-unslop-and-adversarial-review-skills.md).
 
 Independence constraints:
 

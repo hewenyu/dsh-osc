@@ -53,7 +53,7 @@ DEST=~/.agents/skills             # Codex user global; use ~/.gemini/config/skil
 ```
 
 - **Four independent skills**: Alongside [sustainable-engineering](skills/sustainable-engineering/SKILL.md), copy any subset of [doc-stewardship](skills/doc-stewardship/SKILL.md), [unslop](skills/unslop/SKILL.md), and [adversarial-review](skills/adversarial-review/SKILL.md) (zero cross-skill coupling).
-- **Codex & Antigravity paths**: Codex uses `~/.agents/skills/` (global) or `.agents/skills/` (project); Antigravity uses `~/.gemini/config/skills/` (global) or `.agents/skills/` (project).
+- **Codex & Antigravity paths**: Codex uses `~/.agents/skills/` (global) or `<repo>/.agents/skills/` (project); Antigravity uses `~/.gemini/config/skills/` (global) or `<repo>/.agents/skills/` (project).
 
 </details>
 
@@ -86,7 +86,7 @@ AI makes writing code fast, but without persistent decision memory and mechanica
 
 ## 🛠 Not Just Prompts: Zero-Dependency Checks
 
-Ships with **9 standalone Node.js 24+ scripts** (6 in `sustainable-engineering` + 1 each in `doc-stewardship`, `unslop`, and `adversarial-review`, zero external dependencies) you can run directly or copy into `scripts/governance/`:
+Ships with **9 standalone Node.js 24+ scripts** (6 in `sustainable-engineering` + 1 each in `doc-stewardship`, `unslop`, and `adversarial-review`, zero external dependencies) you can run directly or copy into `<repo>/scripts/governance/`:
 
 ```text
 $ node scripts/governance/verify-doc-budgets.mjs --list
@@ -106,12 +106,12 @@ verify-diff-hygiene failed (1 blocking finding(s)):
 | Script | Enforces | Anti-bypass design |
 |---|---|---|
 | [`verify-doc-budgets.mjs`](skills/sustainable-engineering/scripts/verify-doc-budgets.mjs) | Word ceilings on standing docs & live notes (glob defaults, CJK-aware) | `--base` blocks raised ceilings and looser overrides |
-| [`verify-agent-notes.mjs`](skills/sustainable-engineering/scripts/verify-agent-notes.mjs) | Path layout, status, non-empty sections, no `INDEX.md`, `--warn-words` | `--base` freezes `archived/`/`rejected/` (`--allow-frozen-change` override) |
+| [`verify-agent-notes.mjs`](skills/sustainable-engineering/scripts/verify-agent-notes.mjs) | Path layout, status, `Touches:`/`Supersedes:`, `--for-paths`/`--for-base`, `--warn-words` | Evicts superseded notes to `archived/`; `--base` freezes history |
 | [`ratchet-baseline.mjs`](skills/sustainable-engineering/scripts/ratchet-baseline.mjs) | Freezes legacy debt; supports `match` fingerprints and native `--sarif` | `--base` blocks loosening, `--carry-existing` refactors, empty-scan guard |
 | [`verify-md-links.mjs`](skills/sustainable-engineering/scripts/verify-md-links.mjs) | Relative Markdown links & GitHub/CJK anchors | Default-skips starter templates; hardened glob parsing |
-| [`verify-governance-tree.mjs`](skills/sustainable-engineering/scripts/verify-governance-tree.mjs) | `AGENTS.md`/`CLAUDE.md` delegation, postmortems, `--append-only`, `--bilingual` | Blocks symlinks/duplicates, requires notes on new deps, `--check-change-face` |
+| [`verify-governance-tree.mjs`](skills/sustainable-engineering/scripts/verify-governance-tree.mjs) | `AGENTS.md`/`CLAUDE.md` delegation, live ref checks (`--check-refs`), postmortems, `--append-only`, `--bilingual` | Blocks symlinks, stale paths/scripts/flags, dep notes, `--check-change-face` |
 | [`sync-governance.mjs`](skills/sustainable-engineering/scripts/sync-governance.mjs) | Version/SHA-256 drift detection and upgrades for vendored scripts | `--check` reports drift; `--apply` upgrades cleanly |
-| [`docs-context.mjs`](skills/doc-stewardship/scripts/docs-context.mjs) | Path-to-doc declared context (`--context`), advisory diff (`--base`), `--check` | Fragmented manifests; never fakes semantic sync |
+| [`docs-context.mjs`](skills/doc-stewardship/scripts/docs-context.mjs) | Path routing, `#anchor` slices, `coupled` contracts, working-set word budgets | Verifies anchors, counts CJK words, enforces `maxContextWords` |
 | [`verify-diff-hygiene.mjs`](skills/unslop/scripts/verify-diff-hygiene.mjs) | Blocks new `@ts-ignore`, unexplained suppressions, banners, unlinked markers | String/regex-aware lexer + `--snapshot`/`--verify-clean` |
 | [`verify-review-proof.mjs`](skills/adversarial-review/scripts/verify-review-proof.mjs) | Verifies cited `file:line` and executes claims in isolated `TMPDIR` | Drops refuted claims; fails on worktree mutation |
 
@@ -139,7 +139,7 @@ Every rung delivers standalone value. Stop at the rung matching your repository 
 | Rung | Effort | What you adopt |
 |---|---|---|
 | **Day 1** | 15 min | Root `AGENTS.md` + `CLAUDE.md` (`@AGENTS.md`); `.agents/notes/`; first note (merge new standing rules from [templates/AGENTS.md](skills/sustainable-engineering/templates/AGENTS.md) on upgrade) |
-| **Week 1** | 1–2 hrs | Wire budgets, notes, links, tree, and diff-hygiene checks into CI; prove each fails once; one-page `docs/architecture.md` |
+| **Week 1** | 1–2 hrs | Wire budgets, notes, links, tree, and diff-hygiene checks into CI; prove each fails once; one-page `<repo>/docs/architecture.md` |
 | **Growing team** | Ongoing | Promote repeated review comments to checks; ratchet legacy debt; `CODEOWNERS`, hooks, postmortems, executed review proofs |
 | **Scale** | Ongoing | Numbered guidelines, generated catalogs + `--check`, append-only checks, SARIF ratchets, `sync-governance.mjs` upgrades |
 
@@ -149,7 +149,7 @@ See [adoption-ladder.md](skills/sustainable-engineering/references/adoption-ladd
 
 ## 🧪 Dogfooded & Tri-Agent Verified
 
-This repository maintains itself with its own rules ([AGENTS.md](AGENTS.md), [.agents/notes/](.agents/notes/README.md)), ships **192 parallel positive, negative-control, contract-parity, and isolation tests** verified on Node 24 in CI, and was stress-tested independently by **Claude Code**, **Codex**, and **Antigravity**.
+This repository maintains itself with its own rules ([AGENTS.md](AGENTS.md), [.agents/notes/](.agents/notes/README.md)), ships **206 parallel positive, negative-control, contract-parity, and isolation tests** verified on Node 24 in CI, and was stress-tested independently by **Claude Code**, **Codex**, and **Antigravity**.
 
 ## 🤝 Contributing
 

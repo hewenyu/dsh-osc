@@ -15,6 +15,7 @@ import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, lstatSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { parseArgs } from 'node:util'
 
 const VERSION = '1.2.0'
 const DEFAULT_EXCLUDES = ['vendor/**', 'third_party/**', '**/node_modules/**', '**/*.min.*', '**/*.d.ts']
@@ -69,7 +70,39 @@ function validateRelPath(raw, flag) {
   return canonical
 }
 
-function parseArgs(argv) {
+function readCliOptions(argv) {
+  let parsed
+  try {
+    parsed = parseArgs({
+      args: argv,
+      strict: true,
+      allowPositionals: true,
+      tokens: true,
+      options: {
+        root: { type: 'string' },
+        base: { type: 'string' },
+        files: { type: 'string', multiple: true },
+        exclude: { type: 'string', multiple: true },
+        'strict-warnings': { type: 'boolean' },
+        snapshot: { type: 'string' },
+        'verify-clean': { type: 'string' },
+        json: { type: 'boolean' },
+        version: { type: 'boolean' },
+        help: { type: 'boolean', short: 'h' },
+      },
+    })
+  } catch (error) {
+    if (error?.code === 'ERR_PARSE_ARGS_UNKNOWN_OPTION' || error?.code === 'ERR_PARSE_ARGS_UNEXPECTED_POSITIONAL') {
+      const tok = /'([^']+)'/u.exec(error.message)?.[1] ?? error.message
+      throw new UsageError(`unknown argument: ${tok}`)
+    }
+    if (error?.code === 'ERR_PARSE_ARGS_INVALID_OPTION_VALUE') {
+      if (error.message.includes('does not take an argument')) throw new UsageError(error.message)
+      const flag = /Option '(--?[A-Za-z0-9-]+)(?: <[^>]+>)?'/u.exec(error.message)?.[1] ?? 'option'
+      throw new UsageError(`${flag} requires a value${error.message.includes('ambiguous') ? ', not an option' : ''}`)
+    }
+    throw error
+  }
   const options = {
     root: process.cwd(),
     base: undefined,
@@ -83,31 +116,31 @@ function parseArgs(argv) {
     help: false,
     version: false,
   }
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i]
-    if (arg === '-h' || arg === '--help') options.help = true
-    else if (arg === '--version') options.version = true
-    else if (arg === '--strict-warnings') options.strictWarnings = true
-    else if (arg === '--json') options.json = true
-    else if (['--root', '--base', '--exclude', '--snapshot', '--verify-clean'].includes(arg)) {
-      const value = argv[++i]
-      if (value === undefined || value.startsWith('-')) {
-        throw new UsageError(`${arg} requires a value${value?.startsWith('-') ? `, not an option: ${value}` : ''}`)
-      }
-      if (arg === '--root') options.root = value
-      else if (arg === '--base') options.base = value
-      else if (arg === '--exclude') options.exclude.push(value)
-      else if (arg === '--snapshot') options.snapshot = value
-      else if (arg === '--verify-clean') options.verifyClean = value
-    } else if (arg === '--files') {
+  let inFiles = false
+  for (const tok of parsed.tokens) {
+    if (tok.kind === 'positional' && inFiles) {
+      options.files.push(validateRelPath(tok.value, '--files'))
+      continue
+    }
+    if (tok.kind !== 'option') throw new UsageError(`unknown argument: ${tok.value ?? '--'}`)
+    inFiles = false
+    if (tok.name === 'help') options.help = true
+    else if (tok.name === 'version') options.version = true
+    else if (tok.name === 'strict-warnings') options.strictWarnings = true
+    else if (tok.name === 'json') options.json = true
+    else if (tok.name === 'files') {
       options.hasFiles = true
-      let count = 0
-      while (i + 1 < argv.length && !argv[i + 1].startsWith('-')) {
-        options.files.push(validateRelPath(argv[++i], '--files'))
-        count++
-      }
-      if (count === 0) throw new UsageError('--files requires at least one repository-relative path')
-    } else throw new UsageError(`unknown argument: ${arg}`)
+      if (tok.value.startsWith('-')) throw new UsageError(`--files requires a value, not an option: ${tok.value}`)
+      options.files.push(validateRelPath(tok.value, '--files'))
+      inFiles = true
+    } else {
+      if (tok.value.startsWith('-')) throw new UsageError(`${tok.rawName} requires a value, not an option: ${tok.value}`)
+      if (tok.name === 'root') options.root = tok.value
+      else if (tok.name === 'base') options.base = tok.value
+      else if (tok.name === 'exclude') options.exclude.push(tok.value)
+      else if (tok.name === 'snapshot') options.snapshot = tok.value
+      else if (tok.name === 'verify-clean') options.verifyClean = tok.value
+    }
   }
   if (options.help || options.version) return options
   if (options.snapshot !== undefined && (options.base !== undefined || options.hasFiles || options.verifyClean !== undefined)) {
@@ -714,7 +747,7 @@ function checkFile(relPath, content, targetLines, violations, triage) {
 }
 
 function main() {
-  const options = parseArgs(process.argv.slice(2))
+  const options = readCliOptions(process.argv.slice(2))
   if (options.help) {
     console.log(HELP)
     return 0

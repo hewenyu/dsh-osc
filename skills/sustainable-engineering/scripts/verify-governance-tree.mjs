@@ -1,13 +1,14 @@
 #!/usr/bin/env node
-// sustainable-engineering v1.4.0
+// sustainable-engineering v1.5.0
 /**
  * verify-governance-tree: enforce structural repository governance invariants.
  *
  * Checks AGENTS.md/CLAUDE.md delegation (non-symlink @AGENTS.md and no verbatim root rules in
- * subtree files), postmortem naming/sections/guardrail links/inbound references, append-only
- * directories (duplicate sequence prefixes and merge-base freeze), bilingual Markdown structural
- * and link-set parity, direct dependency additions requiring Agent Notes, and mixed move/edit
- * change faces. Zero dependencies; Node.js >= 24.
+ * subtree files), live path/script/flag references in AGENTS.md and --check-refs targets,
+ * postmortem naming/sections/guardrail links/inbound references, append-only directories
+ * (duplicate sequence prefixes and merge-base freeze), bilingual Markdown structural and link-set
+ * parity, direct dependency additions requiring Agent Notes, and mixed move/edit change faces.
+ * Zero dependencies; Node.js >= 24.
  *
  * Exit codes: 0 ok, 1 violations found, 2 usage, config, or environment error.
  */
@@ -15,20 +16,23 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { parseArgs } from 'node:util'
 
-const VERSION = '1.4.0'
+const VERSION = '1.5.0'
 const DEFAULT_EXCLUDES = ['**/skills/*/templates/**']
 const HELP = `Usage: node verify-governance-tree.mjs [--root <dir>] [--exclude <glob>]... [--no-default-excludes]
          [--append-only <dir>]... [--postmortems <dir>] [--bilingual <fileA:fileB>]...
+         [--check-refs <file-or-glob>... | --no-ref-check]
          [--base <git-ref> [--allow-frozen-change] [--no-dep-note-check]
           [--check-change-face [--min-move-similarity <1-100>]]]
 
-Enforce structural governance checks across AGENTS.md/CLAUDE.md, postmortems, append-only
-directories, bilingual doc pairs, dependency-to-note coupling, and move/edit change faces.
+Enforce structural governance checks across AGENTS.md/CLAUDE.md, live doc references, postmortems,
+append-only directories, bilingual doc pairs, dependency-to-note coupling, and move/edit faces.
 
 Options:
   --root <dir>                   Repository root (default: cwd).
-  --exclude <glob>               Skip matching paths during AGENTS/CLAUDE scans (repeatable).
+  --exclude <glob>               Skip matching paths during AGENTS/CLAUDE and glob --check-refs
+                                 scans (repeatable).
   --no-default-excludes          Also scan packaged skill templates
                                  (default skips: ${DEFAULT_EXCLUDES.join(', ')}).
   --append-only <dir>            Require unique sequence prefixes and, with --base, forbid edits
@@ -36,6 +40,10 @@ Options:
   --postmortems <dir>            Check postmortems under <dir> (auto-checks docs/postmortem if present).
   --bilingual <fileA:fileB>      Verify cross-links, H2 counts, and relative link-set parity
                                  between two Markdown files (repeatable).
+  --check-refs <file-or-glob>    Scan additional Markdown files for stale path, glob, script, or
+                                 flag references (repeatable; globs skip docs/postmortem/ and
+                                 .agents/notes/).
+  --no-ref-check                 Disable the default reference-rot scan on AGENTS.md files.
   --base <git-ref>               Compare against merge-base(<git-ref>, HEAD) for append-only,
                                  dependency-to-note coupling, and optional change-face checks.
   --allow-frozen-change          With --base, report append-only edits/deletions without failing.
@@ -57,6 +65,8 @@ const PLACEHOLDER_ONLY = /^(?:[\s\-*+>:.()[\]#]|\d+\.|TODO|TBD|FIXME)*$/iu
 const REF_EXTENSIONS = /\.(?:md|json|ya?ml|mjs|cjs|js|ts|tsx|py|go|rs)$/iu
 const FENCE = /^\s{0,3}(`{3,}|~{3,})/u
 const LIST_ITEM = /^\s{0,3}(?:[-*+]|\d{1,9}[.)])(?:\s|$)/u
+const GLOB_META = /[*?{}]/u
+const SHELL_LANG = /^(?:sh|bash|zsh|shell|console)$/iu
 
 class UsageError extends Error {}
 
@@ -82,7 +92,43 @@ function validateRelPath(raw, flag) {
   return canonical
 }
 
-function parseArgs(argv) {
+function readCliOptions(argv) {
+  let parsed
+  try {
+    parsed = parseArgs({
+      args: argv,
+      strict: true,
+      tokens: true,
+      options: {
+        root: { type: 'string' },
+        exclude: { type: 'string', multiple: true },
+        'no-default-excludes': { type: 'boolean' },
+        'append-only': { type: 'string', multiple: true },
+        postmortems: { type: 'string' },
+        bilingual: { type: 'string', multiple: true },
+        'check-refs': { type: 'string', multiple: true },
+        'no-ref-check': { type: 'boolean' },
+        base: { type: 'string' },
+        'allow-frozen-change': { type: 'boolean' },
+        'no-dep-note-check': { type: 'boolean' },
+        'check-change-face': { type: 'boolean' },
+        'min-move-similarity': { type: 'string' },
+        version: { type: 'boolean' },
+        help: { type: 'boolean', short: 'h' },
+      },
+    })
+  } catch (error) {
+    if (error?.code === 'ERR_PARSE_ARGS_UNKNOWN_OPTION' || error?.code === 'ERR_PARSE_ARGS_UNEXPECTED_POSITIONAL') {
+      const tok = /'([^']+)'/u.exec(error.message)?.[1] ?? error.message
+      throw new UsageError(`unknown argument: ${tok}`)
+    }
+    if (error?.code === 'ERR_PARSE_ARGS_INVALID_OPTION_VALUE') {
+      if (error.message.includes('does not take an argument')) throw new UsageError(error.message)
+      const flag = /Option '(--?[A-Za-z0-9-]+)(?: <[^>]+>)?'/u.exec(error.message)?.[1] ?? 'option'
+      throw new UsageError(`${flag} requires a value${error.message.includes('ambiguous') ? ', not an option' : ''}`)
+    }
+    throw error
+  }
   const options = {
     root: process.cwd(),
     exclude: [],
@@ -90,6 +136,8 @@ function parseArgs(argv) {
     appendOnly: [],
     postmortems: undefined,
     bilingual: [],
+    checkRefs: [],
+    noRefCheck: false,
     base: undefined,
     allowFrozenChange: false,
     depNoteCheck: true,
@@ -99,37 +147,37 @@ function parseArgs(argv) {
     version: false,
   }
   let sawMinMove = false
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i]
-    if (arg === '-h' || arg === '--help') options.help = true
-    else if (arg === '--version') options.version = true
-    else if (arg === '--no-default-excludes') options.defaultExcludes = false
-    else if (arg === '--allow-frozen-change') options.allowFrozenChange = true
-    else if (arg === '--no-dep-note-check') options.depNoteCheck = false
-    else if (arg === '--check-change-face') options.checkChangeFace = true
-    else if (arg === '--min-move-similarity') {
+  for (const tok of parsed.tokens) {
+    if (tok.kind !== 'option') throw new UsageError(`unknown argument: ${tok.value ?? '--'}`)
+    if (tok.name === 'help') options.help = true
+    else if (tok.name === 'version') options.version = true
+    else if (tok.name === 'no-default-excludes') options.defaultExcludes = false
+    else if (tok.name === 'no-ref-check') options.noRefCheck = true
+    else if (tok.name === 'allow-frozen-change') options.allowFrozenChange = true
+    else if (tok.name === 'no-dep-note-check') options.depNoteCheck = false
+    else if (tok.name === 'check-change-face') options.checkChangeFace = true
+    else if (tok.name === 'min-move-similarity') {
       sawMinMove = true
-      options.minMoveSimilarity = parsePositiveInt(argv[++i], '--min-move-similarity', 100)
-    } else if (['--root', '--exclude', '--append-only', '--postmortems', '--bilingual', '--base'].includes(arg)) {
-      const value = argv[++i]
-      if (value === undefined || value.startsWith('-')) {
-        throw new UsageError(`${arg} requires a value${value?.startsWith('-') ? `, not an option: ${value}` : ''}`)
-      }
-      if (arg === '--root') options.root = value
-      else if (arg === '--base') options.base = value
-      else if (arg === '--exclude') options.exclude.push(value)
-      else if (arg === '--append-only') options.appendOnly.push(validateRelPath(value, '--append-only'))
-      else if (arg === '--postmortems') options.postmortems = validateRelPath(value, '--postmortems')
-      else if (arg === '--bilingual') {
-        const sepIdx = value.indexOf(':')
-        if (sepIdx <= 0 || sepIdx === value.length - 1 || value.indexOf(':', sepIdx + 1) !== -1) {
-          throw new UsageError(`--bilingual expects <fileA:fileB>, got ${JSON.stringify(value)}`)
+      options.minMoveSimilarity = parsePositiveInt(tok.value, '--min-move-similarity', 100)
+    } else {
+      if (tok.value.startsWith('-')) throw new UsageError(`${tok.rawName} requires a value, not an option: ${tok.value}`)
+      if (tok.name === 'root') options.root = tok.value
+      else if (tok.name === 'base') options.base = tok.value
+      else if (tok.name === 'exclude') options.exclude.push(tok.value)
+      else if (tok.name === 'append-only') options.appendOnly.push(validateRelPath(tok.value, '--append-only'))
+      else if (tok.name === 'postmortems') options.postmortems = validateRelPath(tok.value, '--postmortems')
+      else if (tok.name === 'check-refs') options.checkRefs.push(validateRelPath(tok.value, '--check-refs'))
+      else if (tok.name === 'bilingual') {
+        const sepIdx = tok.value.indexOf(':')
+        if (sepIdx <= 0 || sepIdx === tok.value.length - 1 || tok.value.indexOf(':', sepIdx + 1) !== -1) {
+          throw new UsageError(`--bilingual expects <fileA:fileB>, got ${JSON.stringify(tok.value)}`)
         }
-        options.bilingual.push([validateRelPath(value.slice(0, sepIdx), '--bilingual'), validateRelPath(value.slice(sepIdx + 1), '--bilingual')])
+        options.bilingual.push([validateRelPath(tok.value.slice(0, sepIdx), '--bilingual'), validateRelPath(tok.value.slice(sepIdx + 1), '--bilingual')])
       }
-    } else throw new UsageError(`unknown argument: ${arg}`)
+    }
   }
   if (options.help || options.version) return options
+  if (options.noRefCheck && options.checkRefs.length > 0) throw new UsageError('--no-ref-check cannot be combined with --check-refs')
   if (options.allowFrozenChange && options.base === undefined) throw new UsageError('--allow-frozen-change only applies with --base')
   if (!options.depNoteCheck && options.base === undefined) throw new UsageError('--no-dep-note-check only applies with --base')
   if (options.checkChangeFace && options.base === undefined) throw new UsageError('--check-change-face only applies with --base')
@@ -473,6 +521,918 @@ function checkAgentsTree(root, allEntries, excludeRegexes, errors) {
       errors.push(`${path}: orphan CLAUDE.md without sibling ${agentsRel}`)
     }
   }
+  return agentsFiles
+}
+
+function splitShellSegments(command) {
+  const segments = []
+  let current = ''
+  let quote = null
+  let subDepth = 0
+  let prevOp = null
+  const push = (nextOp) => {
+    const text = current.trim()
+    if (text) segments.push({ text, prevOp, nextOp })
+    current = ''
+    prevOp = nextOp
+  }
+  for (let i = 0; i < command.length; i++) {
+    const char = command[i]
+    if (quote) {
+      if (char === '\\' && quote === '"' && i + 1 < command.length) {
+        current += char + command[++i]
+        continue
+      }
+      if (char === quote) quote = null
+      current += char
+      continue
+    }
+    if (char === '\\' && i + 1 < command.length) {
+      current += char + command[++i]
+    } else if (char === '"' || char === "'" || char === '`') {
+      quote = char
+      current += char
+    } else if (char === '$' && command[i + 1] === '(') {
+      subDepth++
+      current += '$('
+      i++
+    } else if (char === '(' && subDepth > 0) {
+      subDepth++
+      current += char
+    } else if (char === ')' && subDepth > 0) {
+      subDepth--
+      current += char
+    } else if (subDepth > 0) {
+      current += char
+    } else if (char === '#' && (i === 0 || /\s/u.test(command[i - 1]))) {
+      break
+    } else if (char === ';') {
+      push(';')
+    } else if (char === '|') {
+      if (command[i + 1] === '|') {
+        push('||')
+        i++
+      } else {
+        push('|')
+      }
+    } else if (char === '&') {
+      if (command[i + 1] === '&') {
+        push('&&')
+        i++
+      } else if (command[i - 1] !== '>' && command[i - 1] !== '<' && command[i + 1] !== '>') {
+        push('&')
+      } else {
+        current += char
+      }
+    } else {
+      current += char
+    }
+  }
+  push(null)
+  return segments
+}
+
+function tokenizeShell(segment) {
+  const tokens = []
+  let current = ''
+  let quote = null
+  let subDepth = 0
+  let inToken = false
+  for (let i = 0; i < segment.length; i++) {
+    const char = segment[i]
+    if (quote) {
+      if (char === '\\' && quote !== "'" && i + 1 < segment.length) {
+        current += segment[++i]
+      } else if (char === quote) {
+        quote = null
+        if (subDepth > 0 || char === '`') current += char
+      } else {
+        current += char
+      }
+      continue
+    }
+    if (char === '$' && segment[i + 1] === '(') {
+      subDepth++
+      current += '$('
+      inToken = true
+      i++
+    } else if (subDepth > 0 && char === '(') {
+      subDepth++
+      current += char
+      inToken = true
+    } else if (subDepth > 0 && char === ')') {
+      subDepth--
+      current += char
+      inToken = true
+    } else if (char === '"' || char === "'" || char === '`') {
+      quote = char
+      inToken = true
+      if (subDepth > 0 || char === '`') current += char
+    } else if (char === '\\' && i + 1 < segment.length) {
+      current += segment[++i]
+      inToken = true
+    } else if (subDepth === 0 && /\s/u.test(char)) {
+      if (inToken) {
+        tokens.push(current)
+        current = ''
+        inToken = false
+      }
+    } else {
+      current += char
+      inToken = true
+    }
+  }
+  if (inToken) tokens.push(current)
+  return tokens
+}
+
+function isInsideRoot(root, absPath) {
+  const rel = relative(root, absPath)
+  return !rel.startsWith('..') && !isAbsolute(rel)
+}
+
+function scanJsSource(source, maskLiterals = false) {
+  let out = ''
+  let quote = null
+  let prevSignificant = ''
+  let prevWord = ''
+  const regexPrefixes = new Set(['', '(', '[', '{', ',', ';', ':', '=', '!', '?', '&', '|', '+', '-', '*', '/', '%', '^', '~', '<', '>'])
+  const regexKeywords = new Set(['return', 'throw', 'case', 'in', 'instanceof', 'typeof', 'void', 'delete', 'new', 'yield', 'await', 'of', 'else', 'do'])
+  for (let i = 0; i < source.length; i++) {
+    const c = source[i]
+    const n = source[i + 1]
+    if (quote) {
+      if (c === '\\' && i + 1 < source.length) {
+        const next = source[++i]
+        out += maskLiterals ? (next === '\n' ? ' \n' : '  ') : (c + next)
+        continue
+      }
+      if (c === quote) quote = null
+      out += maskLiterals ? (c === '\n' ? '\n' : ' ') : c
+      continue
+    }
+    if (c === '/' && n === '/') {
+      out += '  '
+      i++
+      while (i + 1 < source.length && source[i + 1] !== '\n') {
+        i++
+        out += ' '
+      }
+      continue
+    }
+    if (c === '/' && n === '*') {
+      out += '  '
+      i += 2
+      while (i < source.length) {
+        if (source[i] === '*' && source[i + 1] === '/') {
+          out += '  '
+          i++
+          break
+        }
+        out += source[i] === '\n' ? '\n' : ' '
+        i++
+      }
+      continue
+    }
+    if (c === "'" || c === '"' || c === '`') {
+      quote = c
+      out += maskLiterals ? ' ' : c
+      prevSignificant = c
+      prevWord = ''
+      continue
+    }
+    if (c === '/' && (regexPrefixes.has(prevSignificant) || regexKeywords.has(prevWord))) {
+      let inClass = false
+      let j = i + 1
+      let closed = false
+      while (j < source.length && source[j] !== '\n') {
+        if (source[j] === '\\' && j + 1 < source.length) {
+          j += 2
+          continue
+        }
+        if (source[j] === '[') inClass = true
+        else if (source[j] === ']') inClass = false
+        else if (source[j] === '/' && !inClass) {
+          closed = true
+          break
+        }
+        j++
+      }
+      if (closed) {
+        out += maskLiterals ? ' '.repeat(j - i + 1) : source.slice(i, j + 1)
+        i = j
+        prevSignificant = '/'
+        prevWord = ''
+        continue
+      }
+    }
+    out += c
+    if (/[A-Za-z0-9_$]/u.test(c)) {
+      if (/[A-Za-z0-9_$]/u.test(prevSignificant)) prevWord += c
+      else prevWord = c
+      prevSignificant = c
+    } else if (!/\s/u.test(c)) {
+      prevSignificant = c
+      prevWord = ''
+    }
+  }
+  return out
+}
+
+function stripJsComments(source) {
+  return scanJsSource(source, false)
+}
+
+function maskJsNonCode(code) {
+  return scanJsSource(code, true)
+}
+
+function findBalancedDelim(source, openIdx, openChar = '{', closeChar = '}') {
+  if (source[openIdx] !== openChar) return null
+  let depth = 0
+  let quote = null
+  for (let i = openIdx; i < source.length; i++) {
+    const c = source[i]
+    const n = source[i + 1]
+    if (quote) {
+      if (c === '\\' && i + 1 < source.length) {
+        i++
+        continue
+      }
+      if (c === quote) quote = null
+      continue
+    }
+    if (c === '/' && n === '/') {
+      while (i < source.length && source[i] !== '\n') i++
+      continue
+    }
+    if (c === '/' && n === '*') {
+      i += 2
+      while (i < source.length && !(source[i] === '*' && source[i + 1] === '/')) i++
+      i++
+      continue
+    }
+    if (c === "'" || c === '"' || c === '`') {
+      quote = c
+      continue
+    }
+    if (c === openChar) depth++
+    else if (c === closeChar) {
+      depth--
+      if (depth === 0) return source.slice(openIdx, i + 1)
+    }
+  }
+  return null
+}
+
+function parseStaticObjectEntries(objBlock) {
+  const inner = objBlock.slice(1, -1)
+  const parts = []
+  let start = 0
+  let depth = 0
+  let quote = null
+  for (let i = 0; i < inner.length; i++) {
+    const c = inner[i]
+    if (quote) {
+      if (c === '\\' && i + 1 < inner.length) {
+        i++
+        continue
+      }
+      if (c === quote) quote = null
+      continue
+    }
+    if (c === "'" || c === '"' || c === '`') {
+      quote = c
+    } else if (c === '{' || c === '[' || c === '(') {
+      depth++
+    } else if (c === '}' || c === ']' || c === ')') {
+      depth = Math.max(0, depth - 1)
+    } else if (c === ',' && depth === 0) {
+      parts.push(inner.slice(start, i).trim())
+      start = i + 1
+    }
+  }
+  parts.push(inner.slice(start).trim())
+  const entries = new Map()
+  for (const part of parts) {
+    if (!part) continue
+    if (part.startsWith('...') || part.startsWith('[')) {
+      return { ok: false, reason: 'non-static object property' }
+    }
+    const match = /^(?:'([^'\\]+)'|"([^"\\]+)"|([A-Za-z_$][A-Za-z0-9_$]*))\s*:\s*([\s\S]+)$/u.exec(part)
+    if (!match) return { ok: false, reason: 'non-static object property' }
+    const key = match[1] ?? match[2] ?? match[3]
+    if (entries.has(key)) return { ok: false, reason: 'duplicate object property' }
+    entries.set(key, match[4].trim())
+  }
+  return { ok: true, entries }
+}
+
+function findUtilParseArgsCallees(code) {
+  const bare = new Set()
+  const namespaces = new Set()
+  for (const m of code.matchAll(/\bimport\s*\{([^}]*)\}\s*from\s*(['"])(?:node:)?util\2/gu)) {
+    for (const part of m[1].split(',')) {
+      const item = part.trim().replace(/^type\s+/u, '')
+      const named = /^parseArgs(?:\s+as\s+([A-Za-z_$][A-Za-z0-9_$]*))?$/u.exec(item)
+      if (named) bare.add(named[1] ?? 'parseArgs')
+    }
+  }
+  for (const m of code.matchAll(/\bimport\s+(?:\*\s+as\s+)?([A-Za-z_$][A-Za-z0-9_$]*)\s*(?:,\s*\{([^}]*)\})?\s*from\s*(['"])(?:node:)?util\3/gu)) {
+    namespaces.add(m[1])
+    if (m[2]) {
+      for (const part of m[2].split(',')) {
+        const named = /^parseArgs(?:\s+as\s+([A-Za-z_$][A-Za-z0-9_$]*))?$/u.exec(part.trim())
+        if (named) bare.add(named[1] ?? 'parseArgs')
+      }
+    }
+  }
+  for (const m of code.matchAll(/\b(?:const|let|var)\s*\{([^}]*)\}\s*=\s*require\(\s*(['"])(?:node:)?util\2\s*\)/gu)) {
+    for (const part of m[1].split(',')) {
+      const named = /^parseArgs(?:\s*:\s*([A-Za-z_$][A-Za-z0-9_$]*))?$/u.exec(part.trim())
+      if (named) bare.add(named[1] ?? 'parseArgs')
+    }
+  }
+  for (const m of code.matchAll(/\b(?:const|let|var)\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*=\s*require\(\s*(['"])(?:node:)?util\2\s*\)/gu)) {
+    namespaces.add(m[1])
+  }
+  return { bare, namespaces }
+}
+
+function isExclusiveCliParseArgs(code, masked, callOpenParenIdx, parenBlock, argsRaw) {
+  if (/\bimport\s*\{[^}]*\bargv\b[^}]*\}\s*from\s*(['"])(?:node:)?process\1/u.test(code)) return false
+  if (/\brequire\s*\(\s*(['"])(?:node:)?process\1\s*\)\s*\.\s*argv\b/u.test(code)) return false
+  if (/\{[^}]*\bargv\b[^}]*\}\s*=\s*(?:process\b|require\s*\(\s*(['"])(?:node:)?process\1\s*\))/u.test(code)) return false
+  if (/\bprocess\s*\[\s*['"`]argv['"`]\s*\]/u.test(code)) return false
+
+  const blankRange = (str, start, end) => `${str.slice(0, start)}${' '.repeat(end - start)}${str.slice(end)}`
+  const callEnd = callOpenParenIdx + parenBlock.length
+  const withoutParseArgs = blankRange(masked, callOpenParenIdx, callEnd)
+  const hasProcessArgv = str => /\bprocess\s*\.\s*argv\b/u.test(str)
+  const isRawSliceExpr = str => /^process\s*\.\s*argv\s*\.\s*slice\s*\(\s*2\s*\)$/u.test(str.trim())
+
+  if (argsRaw === undefined || isRawSliceExpr(argsRaw)) {
+    return !hasProcessArgv(withoutParseArgs)
+  }
+  if (!/^[A-Za-z_$][A-Za-z0-9_$]*$/u.test(argsRaw)) return false
+
+  const escapedIdent = argsRaw.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')
+  const identRe = new RegExp(`(?<![A-Za-z0-9_$.])${escapedIdent}(?![A-Za-z0-9_$])`, 'u')
+
+  const declRe = new RegExp(`\\b(?:const|let|var)\\s+${escapedIdent}\\s*=\\s*process\\s*\\.\\s*argv\\s*\\.\\s*slice\\s*\\(\\s*2\\s*\\)[ \\t]*(?:;|(?:\\r?\\n|$)(?!\\s*[.[(?|&+]))`, 'gu')
+  const decls = [...withoutParseArgs.matchAll(declRe)]
+  if (decls.length === 1) {
+    const rest = blankRange(withoutParseArgs, decls[0].index, decls[0].index + decls[0][0].length)
+    if (!hasProcessArgv(rest) && !identRe.test(rest)) return true
+  }
+
+  const fnRe = new RegExp(`\\bfunction\\s+([A-Za-z_$][A-Za-z0-9_$]*)\\s*\\(\\s*${escapedIdent}\\s*\\)\\s*\\{`, 'gu')
+  for (const fm of code.matchAll(fnRe)) {
+    const braceIdx = fm.index + fm[0].length - 1
+    const fnBody = findBalancedDelim(masked, braceIdx, '{', '}')
+    if (!fnBody || !(braceIdx < callOpenParenIdx && callEnd <= braceIdx + fnBody.length)) continue
+    if (identRe.test(withoutParseArgs.slice(braceIdx, braceIdx + fnBody.length))) return false
+    let afterHeader = blankRange(withoutParseArgs, fm.index, braceIdx)
+    const escapedFn = fm[1].replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')
+    const calls = [...afterHeader.matchAll(new RegExp(`(?<![A-Za-z0-9_$.])${escapedFn}\\s*\\(`, 'gu'))]
+    if (calls.length === 0) return false
+    let validCalls = true
+    for (const cm of calls) {
+      const openIdx = cm.index + cm[0].length - 1
+      const cp = findBalancedDelim(afterHeader, openIdx, '(', ')')
+      if (!cp || !isRawSliceExpr(cp.slice(1, -1))) {
+        validCalls = false
+        break
+      }
+      afterHeader = blankRange(afterHeader, cm.index, openIdx + cp.length)
+    }
+    if (validCalls && !hasProcessArgv(afterHeader)) return true
+  }
+  return false
+}
+
+function analyzeScriptFlags(source) {
+  const code = stripJsComments(source)
+  const flags = new Set()
+  const { bare, namespaces } = findUtilParseArgsCallees(code)
+  if (bare.size === 0 && namespaces.size === 0) {
+    return { flags, exhaustive: false, reason: 'no authoritative util.parseArgs definition' }
+  }
+  const masked = maskJsNonCode(code)
+  const callSites = []
+  for (const name of bare) {
+    const escaped = name.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')
+    const re = new RegExp(`(?<![A-Za-z0-9_$.])${escaped}\\s*\\(`, 'gu')
+    for (const m of masked.matchAll(re)) {
+      const before = masked.slice(Math.max(0, m.index - 20), m.index)
+      if (/\b(?:function|class)\s+$/u.test(before)) continue
+      callSites.push(m.index + m[0].length - 1)
+    }
+  }
+  for (const ns of namespaces) {
+    const escaped = ns.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')
+    const re = new RegExp(`(?<![A-Za-z0-9_$.])${escaped}\\s*\\.\\s*parseArgs\\s*\\(`, 'gu')
+    for (const m of masked.matchAll(re)) {
+      callSites.push(m.index + m[0].length - 1)
+    }
+  }
+  if (callSites.length === 0) return { flags, exhaustive: false, reason: 'util.parseArgs not called' }
+  if (callSites.length > 1) return { flags, exhaustive: false, reason: 'multiple util.parseArgs calls' }
+
+  const parenBlock = findBalancedDelim(code, callSites[0], '(', ')')
+  if (!parenBlock) return { flags, exhaustive: false, reason: 'unclosed util.parseArgs call' }
+  const argText = parenBlock.slice(1, -1).trim().replace(/,\s*$/u, '').trim()
+  if (!argText.startsWith('{') || findBalancedDelim(argText, 0, '{', '}') !== argText) {
+    return { flags, exhaustive: false, reason: 'dynamic util.parseArgs config' }
+  }
+  const topParsed = parseStaticObjectEntries(argText)
+  if (!topParsed.ok) return { flags, exhaustive: false, reason: topParsed.reason }
+  const allowedConfigKeys = new Set(['args', 'options', 'strict', 'allowPositionals', 'allowNegative', 'tokens'])
+  for (const key of topParsed.entries.keys()) {
+    if (!allowedConfigKeys.has(key)) return { flags, exhaustive: false, reason: `unknown util.parseArgs key "${key}"` }
+  }
+  if (topParsed.entries.has('strict') && topParsed.entries.get('strict') !== 'true') {
+    return { flags, exhaustive: false, reason: 'util.parseArgs strict is not statically true' }
+  }
+  let allowNegative = false
+  if (topParsed.entries.has('allowNegative')) {
+    const negVal = topParsed.entries.get('allowNegative')
+    if (negVal === 'true') allowNegative = true
+    else if (negVal === 'false') allowNegative = false
+    else return { flags, exhaustive: false, reason: 'dynamic util.parseArgs allowNegative' }
+  }
+  const optionsRaw = topParsed.entries.get('options')
+  if (!optionsRaw || !optionsRaw.startsWith('{') || findBalancedDelim(optionsRaw, 0, '{', '}') !== optionsRaw) {
+    return { flags, exhaustive: false, reason: 'dynamic util.parseArgs options' }
+  }
+  const optsParsed = parseStaticObjectEntries(optionsRaw)
+  if (!optsParsed.ok) return { flags, exhaustive: false, reason: optsParsed.reason }
+  for (const [optName, optDescRaw] of optsParsed.entries) {
+    if (!/^[A-Za-z0-9][A-Za-z0-9-]*$/u.test(optName)) {
+      return { flags, exhaustive: false, reason: 'non-static option name' }
+    }
+    if (!optDescRaw.startsWith('{') || findBalancedDelim(optDescRaw, 0, '{', '}') !== optDescRaw) {
+      return { flags, exhaustive: false, reason: `dynamic descriptor for "${optName}"` }
+    }
+    const descParsed = parseStaticObjectEntries(optDescRaw)
+    if (!descParsed.ok) return { flags, exhaustive: false, reason: descParsed.reason }
+    const typeRaw = descParsed.entries.get('type')
+    let optType = null
+    if (typeRaw === "'boolean'" || typeRaw === '"boolean"') optType = 'boolean'
+    else if (typeRaw === "'string'" || typeRaw === '"string"') optType = 'string'
+    else return { flags, exhaustive: false, reason: `dynamic option type for "${optName}"` }
+    flags.add(`--${optName}`)
+    if (allowNegative && optType === 'boolean') flags.add(`--no-${optName}`)
+  }
+  if (!isExclusiveCliParseArgs(code, masked, callSites[0], parenBlock, topParsed.entries.get('args'))) {
+    return { flags, exhaustive: false, reason: 'CLI arguments inspected or transformed outside util.parseArgs' }
+  }
+  return { flags, exhaustive: true, reason: 'static util.parseArgs options' }
+}
+
+function checkInstructionRefs(root, allEntries, agentsFiles, extraSelectors, excludeRegexes, noRefCheck, errors, advisories = [], mergeBase = undefined) {
+  if (noRefCheck) return
+  const targets = new Set(agentsFiles.filter(path => lstatSync(join(root, path), { throwIfNoEntry: false })?.isFile()))
+  for (const selector of extraSelectors) {
+    if (GLOB_META.test(selector)) {
+      const regex = new RegExp(`^${globSource(selector)}$`, 'u')
+      const matches = allEntries.filter(path => /\.md$/iu.test(path) && regex.test(path))
+      if (matches.length === 0) {
+        throw new UsageError(`--check-refs glob matched no Markdown files: ${selector}`)
+      }
+      for (const path of matches) {
+        if (path.startsWith('docs/postmortem/') || path.startsWith('.agents/notes/') || excludeRegexes.some(re => re.test(path))) {
+          continue
+        }
+        if (lstatSync(join(root, path), { throwIfNoEntry: false })?.isFile()) targets.add(path)
+      }
+    } else {
+      const abs = resolve(root, selector)
+      if (!existsSync(abs) || !statSync(abs).isFile()) {
+        throw new UsageError(`--check-refs file not found: ${selector}`)
+      }
+      targets.add(selector)
+    }
+  }
+
+  const pkgScriptsCache = new Map()
+  const scriptAnalysisCache = new Map()
+  const findPackageScripts = (startDir) => {
+    let dir = startDir
+    while (isInsideRoot(root, dir)) {
+      if (pkgScriptsCache.has(dir)) return pkgScriptsCache.get(dir)
+      const pkgPath = join(dir, 'package.json')
+      if (existsSync(pkgPath) && statSync(pkgPath).isFile()) {
+        let scripts = null
+        try {
+          const parsed = JSON.parse(readFileSync(pkgPath, 'utf8'))
+          if (parsed && typeof parsed === 'object') {
+            scripts = new Set(parsed.scripts && typeof parsed.scripts === 'object' ? Object.keys(parsed.scripts) : [])
+          }
+        } catch {
+          scripts = null
+        }
+        pkgScriptsCache.set(dir, scripts)
+        return scripts
+      }
+      const parent = dirname(dir)
+      if (parent === dir) break
+      dir = parent
+    }
+    pkgScriptsCache.set(startDir, null)
+    return null
+  }
+  const getScriptFlagAnalysis = (abs) => {
+    if (!scriptAnalysisCache.has(abs)) {
+      scriptAnalysisCache.set(abs, analyzeScriptFlags(readFileSync(abs, 'utf8')))
+    }
+    return scriptAnalysisCache.get(abs)
+  }
+  const fileExistsAt = (abs) => {
+    try {
+      return isInsideRoot(root, abs) && existsSync(abs) && statSync(abs).isFile()
+    } catch {
+      return false
+    }
+  }
+  const dirExistsAt = (abs) => {
+    try {
+      return isInsideRoot(root, abs) && existsSync(abs) && statSync(abs).isDirectory()
+    } catch {
+      return false
+    }
+  }
+  const resolveFile = (fromDir, candidate, explicitCwd = false) => {
+    const fromLocal = resolve(fromDir, candidate)
+    if (fileExistsAt(fromLocal)) return { abs: fromLocal, rel: relative(root, fromLocal).split(sep).join('/') }
+    if (!explicitCwd && fromDir !== root) {
+      const fromRoot = resolve(root, candidate)
+      if (fileExistsAt(fromRoot)) return { abs: fromRoot, rel: relative(root, fromRoot).split(sep).join('/') }
+    }
+    return null
+  }
+  const resolveDir = (fromDir, candidate) => {
+    if (dirExistsAt(resolve(root, candidate))) return true
+    if (dirExistsAt(resolve(fromDir, candidate))) return true
+    return false
+  }
+  const globMatchesAny = (fromDir, candidate) => {
+    let rootRe
+    try {
+      rootRe = new RegExp(`^${globSource(candidate)}$`, 'u')
+    } catch {
+      return null
+    }
+    if (allEntries.some(entry => rootRe.test(entry))) return true
+    const fromDirRel = relative(root, fromDir).split(sep).join('/')
+    if (fromDirRel && !fromDirRel.startsWith('..')) {
+      try {
+        const localRe = new RegExp(`^${globSource(`${fromDirRel}/${candidate}`)}$`, 'u')
+        if (allEntries.some(entry => localRe.test(entry))) return true
+      } catch {
+        return null
+      }
+    }
+    return false
+  }
+  const hasCanonicalRatchetAdoption = (cwdDir, scriptArgs, explicitCwd) => {
+    if (fileExistsAt(join(root, 'scripts/governance/ratchet.config.json'))) return true
+    if (fileExistsAt(join(root, 'scripts/governance/ratchet.baseline.json'))) return true
+    for (let i = 0; i < scriptArgs.length; i++) {
+      const arg = scriptArgs[i]
+      if (arg === '--config' && scriptArgs[i + 1]) {
+        if (resolveFile(cwdDir, scriptArgs[i + 1], explicitCwd) !== null) return true
+      } else if (arg.startsWith('--config=')) {
+        if (resolveFile(cwdDir, arg.slice('--config='.length), explicitCwd) !== null) return true
+      }
+    }
+    if (mergeBase !== undefined) {
+      if (gitShow(root, mergeBase, 'scripts/governance/ratchet.baseline.json') !== null) return true
+      if (gitShow(root, mergeBase, 'scripts/governance/ratchet.config.json') !== null) return true
+    }
+    return false
+  }
+
+  const runtimeValueFlags = {
+    node: new Set(['-r', '--require', '--import', '--loader', '--input-type', '--conditions', '-C']),
+    python: new Set(['-W', '-X']),
+    python3: new Set(['-W', '-X']),
+    bash: new Set(['-o']),
+    sh: new Set(['-o']),
+  }
+  const runtimeStopFlags = {
+    node: new Set(['-e', '--eval', '-p', '--print']),
+    python: new Set(['-c', '-m']),
+    python3: new Set(['-c', '-m']),
+    bash: new Set(['-c']),
+    sh: new Set(['-c']),
+  }
+  const isConcretePath = tok => Boolean(tok)
+    && !tok.startsWith('/')
+    && !tok.startsWith('~')
+    && !/[$<>{}*?'"`=]/u.test(tok)
+
+  const countUnbalancedTrailingParens = (text) => {
+    let quote = null
+    let balance = 0
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i]
+      if (quote) {
+        if (c === '\\' && quote === '"' && i + 1 < text.length) i++
+        else if (c === quote) quote = null
+      } else if (c === '"' || c === "'" || c === '`') {
+        quote = c
+      } else if (c === '(') {
+        balance++
+      } else if (c === ')') {
+        balance--
+      }
+    }
+    let pops = 0
+    let trimmed = text
+    while (balance < 0 && trimmed.endsWith(')')) {
+      trimmed = trimmed.slice(0, -1).trimEnd()
+      balance++
+      pops++
+    }
+    return { segment: trimmed, pops }
+  }
+
+  const checkCommandSegment = (mdFile, cwdState, cwdStack, lineNo, rawSeg) => {
+    let segment = rawSeg.text.trim()
+    while (segment.startsWith('(') && !segment.startsWith('$(')) {
+      cwdStack.push({ dir: cwdState.dir, explicit: cwdState.explicit })
+      segment = segment.slice(1).trim()
+    }
+    const stripped = countUnbalancedTrailingParens(segment)
+    segment = stripped.segment
+    const popCount = stripped.pops
+    const isolated = rawSeg.prevOp === '|' || rawSeg.nextOp === '|' || rawSeg.nextOp === '&'
+    const activeState = isolated ? { dir: cwdState.dir, explicit: cwdState.explicit } : cwdState
+    const finish = () => {
+      for (let i = 0; i < popCount && cwdStack.length > 0; i++) {
+        const saved = cwdStack.pop()
+        cwdState.dir = saved.dir
+        cwdState.explicit = saved.explicit
+      }
+    }
+
+    let cleaned = segment.replace(/^\$\s+/u, '').trim()
+    const tokens = tokenizeShell(cleaned)
+    while (tokens.length > 0 && /^[A-Za-z_][A-Za-z0-9_]*=/u.test(tokens[0])) tokens.shift()
+    while (tokens.length > 0 && ['then', 'do', 'else', 'elif'].includes(tokens[0])) tokens.shift()
+    if (tokens.length > 0 && ['if', 'for', 'while', 'until', 'case'].includes(tokens[0])) {
+      cwdState.compoundDepth++
+      tokens.shift()
+      while (tokens.length > 0 && /^[A-Za-z_][A-Za-z0-9_]*=/u.test(tokens[0])) tokens.shift()
+    } else if (tokens.length > 0 && ['fi', 'done', 'esac'].includes(tokens[0])) {
+      cwdState.compoundDepth = Math.max(0, cwdState.compoundDepth - 1)
+      return finish()
+    }
+    if (tokens.length === 0) return finish()
+    const cmd = tokens[0]
+    if (cmd === 'pushd' || cmd === 'popd') {
+      advisories.push(`${mdFile}:${lineNo}: skipped cwd-relative command checks after "${cmd}"`)
+      activeState.dir = null
+      return finish()
+    }
+    if (cmd === 'cd') {
+      if (rawSeg.prevOp === '||' || (cwdState.compoundDepth > 0 && cwdStack.length === 0)) {
+        advisories.push(`${mdFile}:${lineNo}: skipped cwd-relative command checks after conditional cd`)
+        activeState.dir = null
+        return finish()
+      }
+      let argIdx = 1
+      while (argIdx < tokens.length && (tokens[argIdx] === '-P' || tokens[argIdx] === '-L')) argIdx++
+      const target = tokens[argIdx]
+      if (!target || target === '-' || !isConcretePath(target) || activeState.dir === null) {
+        advisories.push(`${mdFile}:${lineNo}: skipped cwd-relative command checks after dynamic cd "${target ?? ''}"`)
+        activeState.dir = null
+        return finish()
+      }
+      const fromLocal = resolve(activeState.dir, target)
+      let nextDir = fromLocal
+      if (!activeState.explicit && !dirExistsAt(fromLocal) && activeState.dir !== root) {
+        const fromRoot = resolve(root, target)
+        if (dirExistsAt(fromRoot)) nextDir = fromRoot
+      }
+      if (!dirExistsAt(nextDir)) {
+        errors.push(`${mdFile}:${lineNo}: command cd targets missing directory "${target}"`)
+        activeState.dir = null
+      } else {
+        activeState.dir = nextDir
+        activeState.explicit = true
+      }
+      return finish()
+    }
+    if (activeState.dir === null) return finish()
+
+    if ((cmd === 'npm' || cmd === 'pnpm' || cmd === 'yarn') && tokens[1] === 'run' && tokens[2]) {
+      const scriptName = tokens[2]
+      if (/^[A-Za-z0-9_:.-]+$/u.test(scriptName)) {
+        const scripts = findPackageScripts(activeState.dir)
+        if (scripts !== null && !scripts.has(scriptName)) {
+          errors.push(`${mdFile}:${lineNo}: command references missing package.json script "${scriptName}"`)
+        }
+      }
+      return finish()
+    }
+    if (!Object.hasOwn(runtimeValueFlags, cmd)) return finish()
+    const valueFlags = runtimeValueFlags[cmd]
+    const stopFlags = runtimeStopFlags[cmd]
+    let idx = 1
+    let isNodeTest = false
+    while (idx < tokens.length) {
+      const tok = tokens[idx]
+      if (tok === '--') {
+        idx++
+        break
+      }
+      if (!tok.startsWith('-')) break
+      if (stopFlags.has(tok)) return finish()
+      if (cmd === 'node' && tok === '--test') isNodeTest = true
+      if (valueFlags.has(tok)) idx += 2
+      else idx++
+    }
+    const scriptTok = tokens[idx]
+    if (!isConcretePath(scriptTok) || !/\.(?:mjs|cjs|js|ts|py|sh)$/iu.test(scriptTok)) return finish()
+    const resolved = resolveFile(activeState.dir, scriptTok, activeState.explicit)
+    if (!resolved) {
+      const canonicalRel = relative(root, resolve(activeState.dir, scriptTok)).split(sep).join('/')
+      const scriptArgs = tokens.slice(idx + 1)
+      if (canonicalRel === 'scripts/governance/ratchet-baseline.mjs' && !hasCanonicalRatchetAdoption(activeState.dir, scriptArgs, activeState.explicit)) {
+        advisories.push(`${mdFile}:${lineNo}: skipped optional unadopted script "${scriptTok}" (no ratchet config or baseline found)`)
+        return finish()
+      }
+      errors.push(`${mdFile}:${lineNo}: command references missing script "${scriptTok}"`)
+      return finish()
+    }
+    if (cmd === 'node' && /\.(?:mjs|cjs|js|ts)$/iu.test(scriptTok) && !isNodeTest) {
+      const analysis = getScriptFlagAnalysis(resolved.abs)
+      for (const arg of tokens.slice(idx + 1)) {
+        if (arg === '--') break
+        const flagMatch = /^(--[A-Za-z0-9][A-Za-z0-9-]*)(?:=.*)?$/u.exec(arg)
+        if (!flagMatch) continue
+        if (analysis.flags.has(flagMatch[1])) continue
+        if (analysis.exhaustive) {
+          errors.push(`${mdFile}:${lineNo}: command passes unknown flag "${flagMatch[1]}" to ${resolved.rel}`)
+        } else {
+          advisories.push(`${mdFile}:${lineNo}: skipped static check for "${flagMatch[1]}" on ${resolved.rel} (${analysis.reason})`)
+        }
+      }
+    }
+    return finish()
+  }
+
+  const checkInlineSpan = (mdFile, fromDir, lineNo, rawSpan) => {
+    const span = rawSpan.trim()
+    if (!span) return
+    if (/^(?:cd|node|npm\s+run|pnpm\s+run|yarn\s+run)\s+/u.test(span)) {
+      const cwdState = { dir: fromDir, explicit: false, compoundDepth: 0 }
+      const cwdStack = []
+      for (const seg of splitShellSegments(span)) {
+        checkCommandSegment(mdFile, cwdState, cwdStack, lineNo, seg)
+      }
+      return
+    }
+    if (/\s/u.test(span)) return
+    if (/[<>{}$\\|='"]/u.test(span) || span.includes('...') || /yyyy-mm-dd/iu.test(span)) return
+    if (/^[@/\-#~]/u.test(span) || /^[a-z][a-z0-9+.-]*:/iu.test(span)) return
+    const candidate = span.replace(/#[^\s]+$/u, '').replace(/:\d+(?::\d+)?$/u, '')
+    if (!candidate || !candidate.includes('/')) return
+    const firstSeg = candidate.split('/')[0]
+    if (firstSeg.length > 1 && firstSeg.includes('.') && !firstSeg.startsWith('.')) return
+    const segments = candidate.split('/').filter(seg => seg.length > 0 && seg !== '.')
+    if (segments.length < 2) return
+    if (candidate.startsWith('../') && !isInsideRoot(root, resolve(fromDir, candidate))) return
+    if (candidate.endsWith('/')) {
+      if (/[*?]/u.test(candidate)) return
+      if (!resolveDir(fromDir, candidate)) {
+        errors.push(`${mdFile}:${lineNo}: inline reference "${rawSpan}" points to missing directory "${candidate}"`)
+      }
+      return
+    }
+    const lastSeg = segments[segments.length - 1]
+    if (!/\.[A-Za-z0-9]{1,10}$/u.test(lastSeg)) return
+    if (/[*?]/u.test(candidate)) {
+      const matched = globMatchesAny(fromDir, candidate)
+      if (matched === false) {
+        errors.push(`${mdFile}:${lineNo}: inline path glob "${rawSpan}" matches zero files`)
+      }
+      return
+    }
+    if (!resolveFile(fromDir, candidate)) {
+      errors.push(`${mdFile}:${lineNo}: inline reference "${rawSpan}" points to missing path "${candidate}"`)
+    }
+  }
+
+  for (const mdFile of [...targets].sort()) {
+    const abs = join(root, mdFile)
+    const fromDir = dirname(abs)
+    const lines = readFileSync(abs, 'utf8').split(/\r?\n/u)
+    let frontMatterEnd = 0
+    if (lines[0] === '---') {
+      const close = lines.findIndex((line, index) => index > 0 && (line === '---' || line === '...'))
+      if (close !== -1) frontMatterEnd = close + 1
+    }
+    let fence = null
+    let isShellFence = false
+    let cwdState = { dir: fromDir, explicit: false, compoundDepth: 0 }
+    let cwdStack = []
+    let inComment = false
+    let pendingCmd = ''
+    let pendingLineNo = 0
+    let inIndented = false
+    let inList = false
+    let previousBlank = true
+
+    const flushCommand = () => {
+      if (!pendingCmd.trim()) return
+      for (const seg of splitShellSegments(pendingCmd)) {
+        checkCommandSegment(mdFile, cwdState, cwdStack, pendingLineNo, seg)
+      }
+      pendingCmd = ''
+      pendingLineNo = 0
+    }
+
+    for (let idx = frontMatterEnd; idx < lines.length; idx++) {
+      const line = lines[idx]
+      const lineNo = idx + 1
+      if (fence) {
+        const closeMatch = FENCE.exec(line)
+        if (closeMatch && closeMatch[1][0] === fence[0] && closeMatch[1].length >= fence.length && line.trim() === closeMatch[1]) {
+          if (isShellFence) flushCommand()
+          fence = null
+          isShellFence = false
+          cwdState = { dir: fromDir, explicit: false, compoundDepth: 0 }
+          cwdStack = []
+        } else if (isShellFence) {
+          if (!pendingCmd) pendingLineNo = lineNo
+          if (/\\\s*$/u.test(line)) {
+            pendingCmd += `${line.replace(/\\\s*$/u, ' ')}`
+          } else {
+            pendingCmd += line
+            flushCommand()
+          }
+        }
+        continue
+      }
+      if (!inComment) {
+        const blank = line.trim() === ''
+        const indented = !blank && /^(?: {4}|\t)/u.test(line)
+        if (inIndented) {
+          if (indented || blank) {
+            previousBlank = blank
+            continue
+          }
+          inIndented = false
+        } else if (indented && previousBlank && !inList) {
+          inIndented = true
+          previousBlank = false
+          continue
+        }
+        const openMatch = FENCE.exec(line)
+        if (openMatch) {
+          fence = openMatch[1]
+          const info = line.slice(openMatch[0].length).trim().split(/\s+/u)[0] ?? ''
+          isShellFence = SHELL_LANG.test(info)
+          cwdState = { dir: fromDir, explicit: false, compoundDepth: 0 }
+          cwdStack = []
+          previousBlank = false
+          continue
+        }
+      }
+      let visible = ''
+      let rest = line
+      while (rest.length > 0) {
+        if (inComment) {
+          const end = rest.indexOf('-->')
+          if (end === -1) break
+          rest = rest.slice(end + 3)
+          inComment = false
+        } else {
+          const start = rest.indexOf('<!--')
+          if (start === -1) {
+            visible += rest
+            break
+          }
+          visible += rest.slice(0, start)
+          rest = rest.slice(start + 4)
+          inComment = true
+        }
+      }
+      for (const match of visible.matchAll(/(`+)([^`\n]+?)\1/gu)) {
+        checkInlineSpan(mdFile, fromDir, lineNo, match[2])
+      }
+      if (visible.trim() === '') previousBlank = true
+      else {
+        if (LIST_ITEM.test(visible)) inList = true
+        else if (!/^\s/u.test(visible)) inList = false
+        previousBlank = false
+      }
+    }
+    if (isShellFence) flushCommand()
+  }
 }
 
 function checkPostmortems(root, pmRel, allEntries, errors) {
@@ -793,7 +1753,7 @@ function checkChangeFace(root, mergeBase, renames, minSimilarity, errors) {
 }
 
 function main() {
-  const options = parseArgs(process.argv.slice(2))
+  const options = readCliOptions(process.argv.slice(2))
   if (options.help) {
     console.log(HELP)
     return 0
@@ -809,9 +1769,12 @@ function main() {
     .map(glob => new RegExp(`^${globSource(glob)}$`, 'u'))
   const allEntries = listEntries(root)
   const errors = []
+  const advisories = []
   const waived = []
 
-  checkAgentsTree(root, allEntries, excludes, errors)
+  const mergeBase = options.base === undefined ? undefined : resolveBase(root, options.base)
+  const agentsFiles = checkAgentsTree(root, allEntries, excludes, errors)
+  checkInstructionRefs(root, allEntries, agentsFiles, options.checkRefs, excludes, options.noRefCheck, errors, advisories, mergeBase)
 
   const defaultPm = 'docs/postmortem'
   if (options.postmortems !== undefined) {
@@ -824,7 +1787,6 @@ function main() {
     checkBilingualPair(root, fileA, fileB, errors)
   }
 
-  const mergeBase = options.base === undefined ? undefined : resolveBase(root, options.base)
   for (const dirRel of options.appendOnly) {
     checkAppendOnlyDir(root, dirRel, mergeBase, options.base, options.allowFrozenChange, errors, waived)
   }
@@ -838,6 +1800,10 @@ function main() {
   if (waived.length > 0) {
     console.log('verify-governance-tree: frozen changes allowed by --allow-frozen-change (justify them in the pull request):')
     for (const item of waived) console.log(`  ${item}`)
+  }
+  if (advisories.length > 0) {
+    console.warn(`verify-governance-tree advisory (${advisories.length}):`)
+    for (const item of advisories) console.warn(`  ${item}`)
   }
   if (errors.length > 0) {
     console.error(`verify-governance-tree failed (${errors.length} problem(s)):`)

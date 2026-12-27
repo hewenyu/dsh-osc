@@ -1,6 +1,6 @@
 # AGENTS.md
 
-This repository publishes four independent Agent Skills, each backed by standalone zero-dependency Node.js 24+ checks (9 scripts total): `sustainable-engineering` (core governance), `doc-stewardship` (small-model doc steward), `unslop` (plain briefings, anti-calque prose, and diff comment/suppression hygiene), and `adversarial-review` (read-only breaker and proof harness). Read [sustainable-engineering/SKILL.md](skills/sustainable-engineering/SKILL.md) before changing anything under `skills/`.
+This repository publishes four independent Agent Skills, each backed by standalone zero-dependency Node.js 24+ checks (9 scripts total): `sustainable-engineering` (core governance), `doc-stewardship` (small-model doc steward), `unslop` (plain briefings, anti-calque prose, and diff comment/suppression hygiene), and `adversarial-review` (read-only breaker and proof harness). `docs-context.mjs` routes area-specific doc-review context; before editing anything under `skills/` (including the three companion skills) for the first time in a session, also read [sustainable-engineering/SKILL.md](skills/sustainable-engineering/SKILL.md) once (deduplicate if already loaded).
 
 ## Layout
 
@@ -30,17 +30,18 @@ node skills/unslop/scripts/verify-diff-hygiene.mjs --base master
 
 ## Conventions
 
-- **Entry word budgets per skill:** `skills/sustainable-engineering/SKILL.md` stays between 900 and 1,500 words; each companion `SKILL.md` (`doc-stewardship`, `unslop`, `adversarial-review`) stays between 500 and 800 words ([two-skill baseline](.agents/notes/implemented/architecture/2026-11-28-independent-core-and-doc-stewardship-skills.md), [four-skill expansion](.agents/notes/implemented/architecture/2026-12-02-unslop-and-adversarial-review-skills.md)). Depth goes into one `references/` file.
-- **Independent skill installation.** Never link across sibling skill directories (`../<other-skill>`) or share runtime script imports. Every skill under `skills/` must work when copied alone.
+- **Observed vs. intended behavior.** Code and tests establish observed behavior; explicit requirements, acceptance criteria, and published contracts establish intended behavior. When they disagree, identify and report the discrepancy — do not silently discard requirements or change working code solely to match unverified prose.
+- **Entry word budgets per skill:** `skills/sustainable-engineering/SKILL.md` 900–1,500 words; companions (`doc-stewardship`, `unslop`, `adversarial-review`) 500–800 words ([two-skill](.agents/notes/implemented/architecture/2026-11-28-independent-core-and-doc-stewardship-skills.md), [four-skill](.agents/notes/implemented/architecture/2026-12-02-unslop-and-adversarial-review-skills.md)). Depth goes in `references/`.
+- **Independent skill installation.** No sibling links (`../<other-skill>`) or shared runtime imports; each skill works when copied alone.
 - **One home per fact across references.** Search before adding; link instead of restating.
-- **Stack-agnostic.** Examples use more than one language; cite [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) and [pstack](https://github.com/cursor/plugins/tree/main/pstack) as provenance, never as requirements.
-- **Scripts are standalone** `.mjs` files using only `node:` built-ins, Node.js 24+, with `--help`, `--version`, and exit codes 0 ok, 1 violation, 2 usage ([rationale](.agents/notes/implemented/architecture/2026-11-23-standalone-zero-dependency-scripts.md), [code-first gates](.agents/notes/implemented/architecture/2026-12-25-code-first-verification-gates.md)). `globSource` stays byte-identical across all six glob-using scripts.
-- **Every script change adds passing and negative-control tests** in its own `tests/*.test.mjs` file, run in a temporary directory removed on teardown.
-- **Templates must pass the scripts.** Keep note templates, budget manifest, ratchet config, and ownership manifest valid.
-- **`README.md` (Chinese) and `README.en.md` (English) stay aligned** on headings, relative links, install paths, and core claims (`verify-governance-tree.mjs --bilingual`).
-- **Idiomatic domain terms, never dictionary calques.** Keep code symbols, flags, and error codes literal; in Chinese prose, use native engineering terms (e.g., software `fixture` → 测试数据/预设环境, not "夹具"; `artifact` → 产物, not "工件"; [rationale](.agents/notes/implemented/architecture/2026-12-21-plain-language-in-existing-skills.md)).
-- **Lead human replies with plain outcomes.** State what changed, who is affected under what condition, and the next step or decision in 1–3 plain sentences first; place `file:line`, commands, and raw evidence underneath.
-- **Prose rules** from [information-architecture.md](skills/sustainable-engineering/references/information-architecture.md) apply: default no comments, current state, exact names, no reasoning transcripts or AI filler.
+- **Stack-agnostic.** Use multi-language examples; cite [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) and [pstack](https://github.com/cursor/plugins/tree/main/pstack) as provenance only.
+- **Standalone scripts:** `.mjs`, `node:` built-ins only, Node.js 24+, `--help`, `--version`, exits 0/1/2 ([rationale](.agents/notes/implemented/architecture/2026-11-23-standalone-zero-dependency-scripts.md), [code-first gates](.agents/notes/implemented/architecture/2026-12-25-code-first-verification-gates.md)). `globSource` stays byte-identical across all seven glob-using scripts.
+- **Script tests:** every script change adds passing and negative-control tests in its own `tests/*.test.mjs`, using a temp dir removed on teardown.
+- **Templates pass the scripts.** Keep note templates, budget manifest, ratchet config, and ownership manifest valid.
+- **Bilingual README parity:** `README.md` and `README.en.md` align on headings, relative links, install paths, and claims (`verify-governance-tree.mjs --bilingual`).
+- **Idiomatic domain terms, never dictionary calques.** Keep symbols, flags, and error codes literal; use native Chinese terms (`fixture` → 测试数据/预设环境, `artifact` → 产物; [rationale](.agents/notes/implemented/architecture/2026-12-21-plain-language-in-existing-skills.md)).
+- **Lead human replies with plain outcomes:** what changed, who is affected, and next step in 1–3 sentences first; `file:line`, commands, and raw evidence below.
+- **Prose rules** ([information-architecture.md](skills/sustainable-engineering/references/information-architecture.md)): default no comments, current state, exact names, no reasoning transcripts or AI filler.
 
 ## Editing these instructions
 

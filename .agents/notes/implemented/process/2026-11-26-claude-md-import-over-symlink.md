@@ -1,6 +1,7 @@
 # Agent Note: Use @AGENTS.md import in CLAUDE.md, not a symlink
 
 Status: implemented
+Touches: CLAUDE.md, skills/sustainable-engineering/scripts/verify-governance-tree.mjs, skills/sustainable-engineering/templates/AGENTS.md
 
 ## Problem
 

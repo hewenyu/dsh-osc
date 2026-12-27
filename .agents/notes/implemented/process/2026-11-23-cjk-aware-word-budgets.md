@@ -1,6 +1,7 @@
 # Agent Note: Count CJK characters as words in documentation budgets
 
 Status: implemented
+Touches: skills/sustainable-engineering/scripts/verify-doc-budgets.mjs, skills/sustainable-engineering/scripts/verify-agent-notes.mjs, skills/doc-stewardship/scripts/docs-context.mjs
 
 ## Problem
 
@@ -8,7 +9,7 @@ Status: implemented
 
 ## Decision
 
-`verify-doc-budgets.mjs` counts whitespace-delimited tokens after replacing each Han, Hiragana, or Katakana character with a separate token, and ignores tokens made only of CJK or full-width punctuation. For text without CJK characters, the count equals `wc -w`. Hangul is not split because Korean separates words with spaces.
+`verify-doc-budgets.mjs`, `verify-agent-notes.mjs`, and `docs-context.mjs` count whitespace-delimited tokens after replacing each Han, Hiragana, or Katakana character with a separate token, and ignore tokens made only of CJK or full-width punctuation. For text without CJK characters, the count equals `wc -w`. Hangul is not split because Korean separates words with spaces. `docs-context.mjs` additionally tracks UTF-8 bytes and applies a density floor for long spaceless tokens (such as compact JSON); word budgets remain deterministic size proxies, not exact LLM token counts.
 
 ## Alternatives considered
 
