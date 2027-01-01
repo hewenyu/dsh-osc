@@ -28,7 +28,7 @@ node skills/sustainable-engineering/scripts/verify-md-links.mjs
 node skills/sustainable-engineering/scripts/verify-agent-notes.mjs --warn-words 900
 node skills/sustainable-engineering/scripts/verify-governance-tree.mjs --bilingual README.md:README.en.md
 node skills/doc-stewardship/scripts/docs-context.mjs --manifest .github/docs-ownership.manifest.json --check
-node skills/unslop/scripts/verify-diff-hygiene.mjs --base master
+node skills/unslop/scripts/verify-diff-hygiene.mjs
 node skills/acceptance-gate/scripts/verify-acceptance.mjs --project --base origin/master --timeout-ms 60000
 ```
 
@@ -45,7 +45,7 @@ node skills/acceptance-gate/scripts/verify-acceptance.mjs --project --base origi
 - **Bilingual README parity:** `README.md` and `README.en.md` align on headings, relative links, install paths, and claims (`verify-governance-tree.mjs --bilingual`).
 - **Idiomatic domain terms, never dictionary calques.** Keep symbols, flags, and error codes literal; use native Chinese terms (`fixture` → 测试数据/预设环境, `artifact` → 产物; [rationale](.agents/notes/implemented/architecture/2026-12-21-plain-language-in-existing-skills.md)).
 - **Lead human replies with plain outcomes:** what changed, who is affected, and next step in 1–3 sentences first; `file:line`, commands, and raw evidence below.
-- **Prose rules** ([information-architecture.md](skills/sustainable-engineering/references/information-architecture.md)): default no comments, current state, exact names, no reasoning transcripts or AI filler.
+- **Prose rules** ([information-architecture.md](skills/sustainable-engineering/references/information-architecture.md)): delete every comment but toolchain directives, current state, exact names, no reasoning transcripts or AI filler.
 
 ## Editing these instructions
 

@@ -1,19 +1,5 @@
 #!/usr/bin/env node
 // sustainable-engineering v1.5.0
-/**
- * verify-agent-notes: enforce the path-encoded layout, metadata, and format of Agent Notes.
- *
- * Layout: `<dir>/{lifecycle}/{class}/yyyy-mm-dd-topic.md`, lifecycle in proposed | implemented |
- * rejected | archived, class from a closed set. A centralized INDEX file is rejected anywhere in
- * the tree. Translations (`topic.zh.md`) must have their primary sibling and skip format checks.
- * Optional `Touches:` and `Supersedes:` header fields enable index-free task projection
- * (`--for-paths`, `--for-base`, `--json`) and require notes superseded by implemented/archived
- * notes to move into `archived/`. With `--base <ref>`, relative to the merge-base of the ref and
- * HEAD, files under `archived/` must be unchanged and files under `rejected/` may only be added
- * or deleted unless `--allow-frozen-change` is passed. Zero dependencies; Node.js >= 24.
- *
- * Exit codes: 0 valid, 1 violations found, 2 usage or environment error.
- */
 
 import { execFileSync } from 'node:child_process'
 import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs'
@@ -301,7 +287,6 @@ function checkDate(year, month, day) {
   return { valid, future: valid && date.getTime() > tomorrow }
 }
 
-/** Lines outside fenced code blocks, with HTML comments blanked, and their 1-based line numbers. */
 function proseLines(lines) {
   const result = []
   let fence
@@ -501,7 +486,6 @@ function git(root, args) {
   }
 }
 
-/** Resolve --base to the merge-base of the ref and HEAD, so a stale branch is not blamed for later base commits. */
 function resolveBase(root, ref) {
   let inside
   try {
@@ -522,7 +506,6 @@ function resolveBase(root, ref) {
   return git(root, ['merge-base', oid, 'HEAD']).trim()
 }
 
-/** Frozen-note violations: archived/ allows only additions; rejected/ allows additions and deletions. */
 function listFrozenChanges(root, notesDir, mergeBase) {
   const pathspec = name => relative(root, join(notesDir, name)) || '.'
   const fields = git(root, ['diff', '--name-status', '--no-renames', '--no-ext-diff', '--relative', '-z', mergeBase, '--', pathspec('archived'), pathspec('rejected')]).split('\0')

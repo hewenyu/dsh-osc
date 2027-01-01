@@ -62,9 +62,9 @@ DEST=~/.agents/skills             # Codex user global; use ~/.gemini/config/skil
 
 | Skill | Use when | What it does |
 |---|---|---|
-| [`sustainable-engineering`](skills/sustainable-engineering/SKILL.md) | Bootstrapping governance, shipping features, writing postmortems | `AGENTS.md` budgets, plain-outcome & anti-calque defaults, decision notes, ratchets, default no-comments |
+| [`sustainable-engineering`](skills/sustainable-engineering/SKILL.md) | Bootstrapping governance, shipping features, writing postmortems | `AGENTS.md` budgets, plain-outcome & anti-calque defaults, decision notes, ratchets, repo-wide comment deletion |
 | [`doc-stewardship`](skills/doc-stewardship/SKILL.md) | Syncing docs after small PRs or pruning hot docs | `docs-context.mjs` minimal context routing, incremental sync, responsibility-based doc splitting |
-| [`unslop`](skills/unslop/SKILL.md) | Explaining changes in plain words, fixing calques, or cleaning a PR | Plain human briefings, anti-calque localization, reshape confusing code, route contracts/why, strip AI filler |
+| [`unslop`](skills/unslop/SKILL.md) | Explaining changes in plain words, fixing calques, or cleaning a PR | Plain human briefings, anti-calque localization, delete every comment but toolchain directives, route contracts/why, strip AI filler |
 | [`adversarial-review`](skills/adversarial-review/SKILL.md) | Stress-testing a PR or design before merge | Plain-verdict read-only interrogation (only executed proofs survive) + beyond-`grep` blast-radius proof |
 | [`acceptance-gate`](skills/acceptance-gate/SKILL.md) | Session start, handoff or rework | Read prior checks from Git, verify failure reasons, sign-offs and session IDs |
 
@@ -102,9 +102,9 @@ $ node scripts/governance/ratchet-baseline.mjs --sarif eslint.sarif --base origi
 ratchet-baseline failed: 1 new finding(s)
   [no-ts-any-cast] src/worker/shutdown.ts:42  const p = proc as any
 
-$ node skills/unslop/scripts/verify-diff-hygiene.mjs --base origin/main
+$ node skills/unslop/scripts/verify-diff-hygiene.mjs
 verify-diff-hygiene failed (1 blocking finding(s)):
-  src/worker/shutdown.ts:42  [banned-ts-ignore] Replace @ts-ignore by fixing the boundary type...
+  src/worker/shutdown.ts:42  [comment] Delete this comment; keep contracts in docs/...
 ```
 
 | Script | Enforces | Anti-bypass design |
@@ -116,7 +116,7 @@ verify-diff-hygiene failed (1 blocking finding(s)):
 | [`verify-governance-tree.mjs`](skills/sustainable-engineering/scripts/verify-governance-tree.mjs) | `AGENTS.md`/`CLAUDE.md` delegation, live ref checks (`--check-refs`), postmortems, `--append-only`, `--bilingual` | Blocks symlinks, stale paths/scripts/flags, dep notes, `--check-change-face` |
 | [`sync-governance.mjs`](skills/sustainable-engineering/scripts/sync-governance.mjs) | Version/SHA-256 drift detection and upgrades for vendored scripts | `--check` reports drift; `--apply` upgrades cleanly |
 | [`docs-context.mjs`](skills/doc-stewardship/scripts/docs-context.mjs) | Path routing, `#anchor` slices, `coupled` contracts, working-set word budgets | Verifies anchors, counts CJK words, enforces `maxContextWords` |
-| [`verify-diff-hygiene.mjs`](skills/unslop/scripts/verify-diff-hygiene.mjs) | Blocks new `@ts-ignore`, unexplained suppressions, banners, unlinked markers | String/regex-aware lexer + `--snapshot`/`--verify-clean` |
+| [`verify-diff-hygiene.mjs`](skills/unslop/scripts/verify-diff-hygiene.mjs) | Deletes every comment but toolchain directives; blocks `@ts-ignore` and unexplained suppressions | Whole-repo scan, string/regex-aware lexer, `--snapshot`/`--verify-clean` |
 | [`verify-review-proof.mjs`](skills/adversarial-review/scripts/verify-review-proof.mjs) | Verifies cited `file:line` and executes claims in isolated `TMPDIR` | Drops refuted claims; symlink-safe snapshot guard |
 | [`verify-acceptance.mjs`](skills/acceptance-gate/scripts/verify-acceptance.mjs) | Replays acceptance and regression checks across sessions | `--record` saves checks, `--project --base` rejects omitted or rewritten rules |
 
@@ -167,7 +167,7 @@ node skills/sustainable-engineering/scripts/verify-md-links.mjs
 node skills/sustainable-engineering/scripts/verify-agent-notes.mjs --warn-words 900
 node skills/sustainable-engineering/scripts/verify-governance-tree.mjs --bilingual README.md:README.en.md
 node skills/doc-stewardship/scripts/docs-context.mjs --manifest .github/docs-ownership.manifest.json --check
-node skills/unslop/scripts/verify-diff-hygiene.mjs --base master
+node skills/unslop/scripts/verify-diff-hygiene.mjs
 ```
 
 ## 🙏 Acknowledgements

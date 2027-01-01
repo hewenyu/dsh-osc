@@ -38,7 +38,7 @@ Tests guard the present. Notes guard the future. Postmortems turn each escape in
 7. **Prove every guard fails.** Break it, watch it go red, revert.
 8. **Five defensive habits:** explicit correctness over timing; one source of truth; registered seams; change face equals review face; falsifiable real-entry evidence ([details](references/defensive-habits.md)).
 9. **Released external formats are append-only; delete dead internal shims.** `verify-governance-tree.mjs --append-only` blocks edits and duplicate prefixes ([details](references/evolution-and-incidents.md)).
-10. **Default to no comments; route prose to its home.** Reshape confusing code; encode warnings in types, tests, or ratchets; contracts in `docs/`, rationale in `.agents/notes/`. Keep only external quirks, SDK docstrings, explained directives, license headers, and one-line links. No AI filler or reasoning transcripts.
+10. **Delete every comment; keep only toolchain directives.** `verify-diff-hygiene.mjs` scans each code file and fails on any comment the toolchain does not itself parse (`//go:embed`, formatter directives, shebang, version header); `--allow <regex>` extends the list. Reshape confusing code; encode warnings in types, tests, or ratchets; contracts in `docs/`, rationale in `.agents/notes/`. Explained suppressions survive; `@ts-ignore` never does. No AI filler or reasoning transcripts.
 
 ## Workflow A: bootstrap governance
 

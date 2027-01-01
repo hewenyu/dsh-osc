@@ -20,25 +20,23 @@ Classify the request **before** reading diffs or touching files:
 2. **Named document edit:** edit **only** those files using Pass 2 and [plain-and-idiomatic.md](references/plain-and-idiomatic.md), honoring ancestor `AGENTS.md`, then run link/budget checks.
 3. **Code or PR cleanup:** inspect named files or `merge-base <base> HEAD` through the working tree, read ancestor `AGENTS.md`, run Pass 1 and Pass 2 in scope, and preserve intentional safety checks.
 
-## Pass 1: mechanical pre-scan and four-way comment routing
+## Pass 1: delete comments, keep only toolchain directives
 
-Run [`scripts/verify-diff-hygiene.mjs`](scripts/verify-diff-hygiene.mjs) first instead of hunting suppressions by prompt:
+Run [`scripts/verify-diff-hygiene.mjs`](scripts/verify-diff-hygiene.mjs) first instead of hunting comments by prompt. It scans every code file in the repository by default:
 
 ```sh
-node scripts/verify-diff-hygiene.mjs --base <base> --json   # or --files <path>...
+node scripts/verify-diff-hygiene.mjs --json            # whole repository
+node scripts/verify-diff-hygiene.mjs --base <ref>      # or only lines added since <ref>
 ```
 
-- **Blocking (exit `1`):** `@ts-ignore`, unexplained suppressions (`@ts-expect-error`, `eslint-disable`, `# type: ignore`, `# noqa`, `//nolint`, `#[allow]`), section banners, and unlinked task markers. Fix root types/bugs or reshape code; never silence them.
-- **Advisory triage (`triage[]`):** operational warnings and commented-out code. Pass `--strict-warnings` to gate CI.
+Comments dilute an agent's attention and drift from the code they describe, so **delete every comment**. A comment survives only when the toolchain itself parses it: `//go:embed`, `//go:generate`, `//go:build`, `prettier-ignore`, `# fmt: off`, `# -*- coding:`, `/// <reference>`, `@__PURE__`, `# pragma: no cover`, Ruby magic comments, the shebang, and the release version header. Pass `--allow <regex>` for a project-specific directive the default list misses.
 
-For remaining suspicious comments on non-trivial diffs, run a fresh read-only review ([comment-hygiene.md](references/comment-hygiene.md)) and route four ways:
+Two cases stay blocking:
 
-1. **Confusing own code** → reshape names, helpers, or types and delete the comment.
-2. **Operational warning** → encode as type, runtime invariant, real-entry test, or ratchet, then delete the comment.
-3. **Module/public contract** → consolidate into owning `docs/` or module `README.md`.
-4. **Historical rationale / rejected options** → relocate to `.agents/notes/` when used.
+- `@ts-ignore` always fails; fix the boundary type instead.
+- A suppression directive that silences a check — `@ts-expect-error`, `@ts-nocheck`, `eslint-disable*`, `# type: ignore`, `# noqa`, `//nolint`, `#[allow(...)]` — must be deleted, or kept only with an exact rule name and a concrete reason.
 
-**Allowlist (keep only when proven live):** license headers, non-obvious external quirks (with link/repro), formatter or explained style-only directives, public SDK signature docstrings, and one-line issue/RFC/postmortem/note links.
+Route whatever the comment carried: module and public contracts to the owning `docs/` or module `README.md`, rationale and rejected options to `.agents/notes/`, invariants into types, runtime checks, real-entry tests, or a ratchet, and task markers into the issue tracker. Markdown is out of scope; the check never reads it. On a large legacy repository, run `--base <ref>` first to stop new comments while the backlog shrinks.
 
 ## Pass 2: prose unslop, plain briefings, and idiomatic localization
 

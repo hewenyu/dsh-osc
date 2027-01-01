@@ -1,15 +1,5 @@
 #!/usr/bin/env node
-// unslop v1.2.1
-/**
- * verify-diff-hygiene: scan added diff lines or named files for banned suppressions, section
- * banners, and unlinked task-marker comments, while surfacing operational warnings and commented-out
- * code as advisory triage items and providing read-only worktree snapshots.
- *
- * Uses string- and regex-aware comment lexing for slash-comment and hash-comment languages so
- * patterns inside string or regex literals are not flagged. Zero dependencies; Node.js >= 24.
- *
- * Exit codes: 0 clean, 1 hygiene or snapshot violations, 2 usage, config, or environment error.
- */
+// unslop v2.0.0
 
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -17,7 +7,7 @@ import { existsSync, lstatSync, readdirSync, readFileSync, readlinkSync, realpat
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { parseArgs } from 'node:util'
 
-const VERSION = '1.2.1'
+const VERSION = '2.0.0'
 const DEFAULT_EXCLUDES = ['vendor/**', 'third_party/**', '**/node_modules/**', '**/*.min.*', '**/*.d.ts']
 const SLASH_EXT = /\.(?:[mc]?[jt]sx?|go|rs|java|kt|cc?|cpp|h|hpp|cs|swift)$/iu
 const HASH_EXT = /\.(?:py|sh|bash|zsh|rb|ya?ml|toml)$/iu
@@ -31,31 +21,61 @@ const REGEX_PRECEDING_KEYWORDS = new Set([
   'new', 'yield', 'await', 'of', 'else', 'do',
 ])
 const PLACEHOLDER_REASON = /^(?:todo|fixme|tbd|later|hack|temp|fix|wip)\b/iu
-const LINKED_REF = /(?:#\d+\b|[A-Z][A-Z0-9]+-\d+\b|https?:\/\/|\.agents\/notes\/|docs\/postmortem\/)/u
 const OPERATIONAL_WARNING = /\b(?:DO NOT (?:REMOVE|EDIT|MODIFY|TOUCH)|IMPORTANT:|WARNING:|MUST (?:CALL|RUN|STAY)|KEEP IN SYNC)\b/iu
+const TASK_MARKER = /(?<!\/)\b(?:TODO|FIXME|HACK|XXX)\b(?!\/)/u
 const COMMENTED_CODE = /^(?:const|let|var|function|return|import|export|if\s*\(|for\s*\(|while\s*\(|def\s+\w+\s*\(|class\s+\w+\s*[:({])\b/u
+const DIRECTIVE_PATTERNS = [
+  /^go:(?:embed|generate|build|linkname|noinline|nosplit|cgo_)/u,
+  /^\+build\b/u,
+  /^\/\s*<reference\b/u,
+  /@__(?:PURE|NO_SIDE_EFFECTS)__/u,
+  /\bwebpack(?:ChunkName|Ignore|Include|Mode|Prefetch|Preload)\b/u,
+  /\b(?:istanbul|c8|v8)\s+ignore\b/u,
+  /^prettier-ignore\b/u,
+  /^biome-ignore\b/u,
+  /^-\*- coding[:=]/u,
+  /^coding[:=]\s*[-\w.]+/u,
+  /^pragma:\s*no cover/u,
+  /^fmt:\s*(?:off|on|skip)\b/u,
+  /^yapf:\s*(?:disable|enable)\b/u,
+  /^isort:\s*(?:skip|off|on)\b/u,
+  /^mypy:/u,
+  /^pyright:\s*ignore/u,
+  /^shellcheck\s+(?:disable|shell)=/u,
+  /^(?:SBATCH|PBS|BSUB|SLURM|LSF)\b/u,
+  /^frozen_string_literal:/u,
+  /^encoding:\s*[-\w.]+/u,
+  /^rubocop:(?:disable|enable|todo)\b/u,
+  /^typed:\s*(?:strict|true|false|ignore)\b/u,
+  /^NOLINT\b/u,
+  /^noinspection\b/u,
+  /^yaml-language-server:/u,
+  /^[a-z][\w.-]*\s+v\d+\.\d+\.\d+$/u,
+]
 
-const HELP = `Usage: node verify-diff-hygiene.mjs [--root <dir>] [--exclude <glob>]... [--strict-warnings] [--json]
-         (--base <git-ref> | --files <repo-path>... | --snapshot <out-file> | --verify-clean <snapshot-file>)
-         [--verify-clean <snapshot-file>]
+const HELP = `Usage: node verify-diff-hygiene.mjs [--root <dir>] [--exclude <glob>]... [--allow <regex>]... [--json]
+         [--base <git-ref> | --files <repo-path>...]
+         [--snapshot <out-file> | --verify-clean <snapshot-file>]
 
-Mechanically block banned suppressions, decorative banner comments, and unlinked TODOs on
-added diff lines or named files, report operational warnings and commented-out code for triage,
-and enforce read-only worktree cleanliness via snapshots.
+Delete every source comment. The default run scans every code file in the repository and fails on
+any comment that is not a directive the toolchain itself parses, on @ts-ignore, and on a suppression
+(@ts-expect-error, @ts-nocheck, eslint-disable, type: ignore, noqa, nolint, #[allow]) that carries no
+concrete reason. Markdown and other prose files are out of scope: decisions belong in docs/ and
+.agents/notes/, not in source comments. Snapshots prove a read-only run left the worktree unchanged.
 
 Options:
   --root <dir>                    Repository root (default: cwd).
-  --base <git-ref>                Scan only comment spans touching lines added since merge-base(<git-ref>, HEAD).
-  --files <repo-path>...          Scan all comment spans in the named repository-relative files.
+  --base <git-ref>                Narrow the scan to comment spans touching lines added since merge-base(<git-ref>, HEAD).
+  --files <repo-path>...          Narrow the scan to the named repository-relative files.
   --exclude <glob>                Additional paths to skip (repeatable).
-  --strict-warnings               Exit 1 on advisory triage findings as well as blocking violations.
+  --allow <regex>                 Extra directive pattern to keep, matched against the comment body (repeatable).
   --snapshot <out-file>           Record a worktree snapshot JSON outside --root and exit 0.
   --verify-clean <snapshot-file>  Verify the worktree still matches <snapshot-file> (exit 1 on drift).
   --json                          Emit machine-readable JSON.
   --version                       Print the version.
   -h, --help                      Show this help.
 
-Exit codes: 0 clean, 1 violations or worktree drift, 2 usage, config, or environment error.`
+Exit codes: 0 clean, 1 comment, suppression, or worktree drift, 2 usage, config, or environment error.`
 
 class UsageError extends Error {}
 
@@ -83,7 +103,7 @@ function readCliOptions(argv) {
         base: { type: 'string' },
         files: { type: 'string', multiple: true },
         exclude: { type: 'string', multiple: true },
-        'strict-warnings': { type: 'boolean' },
+        allow: { type: 'string', multiple: true },
         snapshot: { type: 'string' },
         'verify-clean': { type: 'string' },
         json: { type: 'boolean' },
@@ -109,7 +129,7 @@ function readCliOptions(argv) {
     files: [],
     hasFiles: false,
     exclude: [],
-    strictWarnings: false,
+    allow: [],
     snapshot: undefined,
     verifyClean: undefined,
     json: false,
@@ -126,7 +146,6 @@ function readCliOptions(argv) {
     inFiles = false
     if (tok.name === 'help') options.help = true
     else if (tok.name === 'version') options.version = true
-    else if (tok.name === 'strict-warnings') options.strictWarnings = true
     else if (tok.name === 'json') options.json = true
     else if (tok.name === 'files') {
       options.hasFiles = true
@@ -138,6 +157,7 @@ function readCliOptions(argv) {
       if (tok.name === 'root') options.root = tok.value
       else if (tok.name === 'base') options.base = tok.value
       else if (tok.name === 'exclude') options.exclude.push(tok.value)
+      else if (tok.name === 'allow') options.allow.push(tok.value)
       else if (tok.name === 'snapshot') options.snapshot = tok.value
       else if (tok.name === 'verify-clean') options.verifyClean = tok.value
     }
@@ -149,10 +169,17 @@ function readCliOptions(argv) {
   if (options.base !== undefined && options.hasFiles) {
     throw new UsageError('choose either --base or --files, not both')
   }
-  if (options.snapshot === undefined && options.base === undefined && !options.hasFiles && options.verifyClean === undefined) {
-    throw new UsageError('specify --base <git-ref>, --files <path>..., --snapshot <out>, or --verify-clean <file>')
-  }
   return options
+}
+
+function compileAllowPatterns(patterns) {
+  return patterns.map((pattern) => {
+    try {
+      return new RegExp(pattern, 'u')
+    } catch (error) {
+      throw new UsageError(`--allow is not a valid regular expression: ${pattern} (${error.message})`)
+    }
+  })
 }
 
 function globSource(glob, inBrace = false) {
@@ -659,6 +686,23 @@ function collectAddedLines(root, mergeBase) {
   return addedByFile
 }
 
+function collectRepoPaths(root) {
+  if (isGitWorkTree(root)) {
+    return [...new Set(git(root, ['ls-files', '--cached', '--others', '--exclude-standard', '-z']).split('\0').filter(Boolean))].sort()
+  }
+  const paths = []
+  const walk = (dir) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name === '.git' || entry.name === 'node_modules') continue
+      const full = join(dir, entry.name)
+      if (entry.isDirectory()) walk(full)
+      else if (entry.isFile()) paths.push(relative(root, full).split(sep).join('/'))
+    }
+  }
+  walk(root)
+  return paths.sort()
+}
+
 function overlaps(span, lineSet) {
   if (lineSet === null) return true
   for (let ln = span.startLine; ln <= span.endLine; ln++) {
@@ -668,7 +712,7 @@ function overlaps(span, lineSet) {
 }
 
 function isExplainedTsExpectError(text) {
-  const match = /@ts-expect-error\b[ \t]*(?::|--|—)[ \t]*(\S[^\r\n]*)/u.exec(text)
+  const match = /@ts-(?:expect-error|nocheck)\b[ \t]*(?::|--|—)[ \t]*(\S[^\r\n]*)/u.exec(text)
   if (!match) return false
   const reason = match[1].replace(/\*\/\s*$/u, '').trim()
   return reason.length >= 8 && !PLACEHOLDER_REASON.test(reason)
@@ -715,72 +759,87 @@ function isSectionBanner(text) {
   return false
 }
 
-function checkFile(relPath, content, targetLines, violations, triage) {
+function commentMessage(body) {
+  if (TASK_MARKER.test(body)) return 'Delete this task marker; track it in the issue tracker or a decision note.'
+  if (OPERATIONAL_WARNING.test(body)) return 'Delete this warning comment; encode the invariant in types, a runtime check, a test, or a ratchet.'
+  if (COMMENTED_CODE.test(body.trim())) return 'Delete this commented-out code; Git history keeps old versions.'
+  if (isSectionBanner(body)) return 'Delete this decorative banner; extract well-named functions or modules instead.'
+  return 'Delete this comment; keep module and public contracts in docs/, rationale in .agents/notes/, and reshape the code so it explains itself.'
+}
+
+function checkFile(relPath, content, targetLines, violations, extraAllowed) {
   const isSlash = SLASH_EXT.test(relPath)
   const isHash = HASH_EXT.test(relPath)
   if (!isSlash && !isHash) return
   const parsed = isSlash ? scanSlashFile(content, relPath) : scanHashFile(content, relPath)
   const rawLines = content.split(/\r?\n/u)
-  const lineCommentByLine = new Map()
-  for (const span of parsed.comments) {
-    if (span.kind === 'line') lineCommentByLine.set(span.startLine, span.text.trim())
-  }
+  const isJsTs = JS_TS_EXT.test(relPath)
+  const isPy = PY_EXT.test(relPath)
+  const isGo = GO_EXT.test(relPath)
 
   for (const span of parsed.comments) {
     if (!overlaps(span, targetLines)) continue
-    const snippet = span.raw.trim().split(/\r?\n/u)[0].slice(0, 120)
     const body = span.text
+    const trimmed = body.trim()
+    const snippet = span.raw.trim().split(/\r?\n/u)[0].slice(0, 120)
+    const push = (rule, message) => violations.push({ file: relPath, line: span.startLine, rule, message, text: snippet })
 
-    if (JS_TS_EXT.test(relPath) && /@ts-ignore\b/u.test(body)) {
-      violations.push({ file: relPath, line: span.startLine, rule: 'banned-ts-ignore', message: 'Replace @ts-ignore by fixing the boundary type or using an explained @ts-expect-error.', text: snippet })
+    if (isJsTs && /@ts-ignore\b/u.test(body)) {
+      push('banned-ts-ignore', 'Replace @ts-ignore by fixing the boundary type or using an explained @ts-expect-error.')
+      continue
     }
-    if (JS_TS_EXT.test(relPath) && /@ts-expect-error\b/u.test(body) && !isExplainedTsExpectError(body)) {
-      violations.push({ file: relPath, line: span.startLine, rule: 'unexplained-suppression', message: 'Use @ts-expect-error: <concrete external reason (>= 8 chars)>.', text: snippet })
+    if (isJsTs && /@ts-(?:expect-error|nocheck)\b/u.test(body)) {
+      if (!isExplainedTsExpectError(body)) push('unexplained-suppression', 'Use @ts-expect-error: <concrete external reason (>= 8 chars)> or fix the type error.')
+      continue
     }
-    if (JS_TS_EXT.test(relPath) && /\beslint-disable(?:-(?:next-)?line)?\b/u.test(body) && !isExplainedEslintDisable(body)) {
-      violations.push({ file: relPath, line: span.startLine, rule: 'unexplained-suppression', message: 'Name the exact ESLint rule and append "-- <reason>" or fix the root issue.', text: snippet })
+    if (isJsTs && /\beslint-disable(?:-(?:next-)?line)?\b/u.test(body)) {
+      if (!isExplainedEslintDisable(body)) push('unexplained-suppression', 'Name the exact ESLint rule and append "-- <reason>" or fix the root issue.')
+      continue
     }
-    if (PY_EXT.test(relPath) && /\btype:\s*ignore\b/u.test(body) && !isExplainedTypeIgnore(body)) {
-      violations.push({ file: relPath, line: span.startLine, rule: 'unexplained-suppression', message: 'Specify the error code in brackets and a "# <reason>" explanation.', text: snippet })
+    if (isPy && /\btype:\s*ignore\b/u.test(body)) {
+      if (!isExplainedTypeIgnore(body)) push('unexplained-suppression', 'Specify the error code in brackets and a "# <reason>" explanation.')
+      continue
     }
-    if (PY_EXT.test(relPath) && /\bnoqa\b/u.test(body) && !isExplainedNoqa(body)) {
-      violations.push({ file: relPath, line: span.startLine, rule: 'unexplained-suppression', message: 'Specify explicit Ruff/Flake8 rule codes after "# noqa: <code>".', text: snippet })
+    if (isPy && /\bnoqa\b/u.test(body)) {
+      if (!isExplainedNoqa(body)) push('unexplained-suppression', 'Specify explicit Ruff/Flake8 rule codes after "# noqa: <code>".')
+      continue
     }
-    if (GO_EXT.test(relPath) && /\bnolint\b/u.test(body) && !isExplainedNolint(body)) {
-      violations.push({ file: relPath, line: span.startLine, rule: 'unexplained-suppression', message: 'Specify explicit linter name(s) and "// <reason>" after //nolint:<name>.', text: snippet })
+    if (isGo && /\bnolint\b/u.test(body)) {
+      if (!isExplainedNolint(body)) push('unexplained-suppression', 'Specify explicit linter name(s) and "// <reason>" after //nolint:<name>.')
+      continue
     }
-    if (isSectionBanner(body)) {
-      violations.push({ file: relPath, line: span.startLine, rule: 'section-banner', message: 'Remove decorative section-banner comment; extract well-named functions or modules instead.', text: snippet })
-    }
-    if (/(?<!\/)\b(?:TODO|FIXME|HACK|XXX)\b(?!\/)/u.test(body) && !LINKED_REF.test(body)) {
-      violations.push({ file: relPath, line: span.startLine, rule: 'unlinked-todo', message: 'Link TODO/FIXME/HACK/XXX to an issue, Jira key, URL, decision note, or postmortem.', text: snippet })
-    }
-    if (OPERATIONAL_WARNING.test(body)) {
-      triage.push({ file: relPath, line: span.startLine, rule: 'operational-warning', message: 'Encode operational warning in types, constructor/state shape, tests, or a ratchet instead of a comment.', text: snippet })
-    }
-    const stripped = body.trim()
-    if (span.kind === 'line' && COMMENTED_CODE.test(stripped)) {
-      triage.push({ file: relPath, line: span.startLine, rule: 'commented-out-code', message: 'Delete commented-out code; Git history keeps old versions.', text: snippet })
-    }
+    if (DIRECTIVE_PATTERNS.some(re => re.test(trimmed)) || extraAllowed.some(re => re.test(trimmed))) continue
+    push('comment', commentMessage(body))
   }
 
   if (RS_EXT.test(relPath)) {
     for (const [lineNum, code] of parsed.codeLines) {
       if (targetLines !== null && !targetLines.has(lineNum)) continue
       if (!/#!?\[allow\([^)]+\)\]/u.test(code)) continue
-      const sameLine = lineCommentByLine.get(lineNum) ?? ''
-      const prevLine = lineCommentByLine.get(lineNum - 1) ?? ''
-      if (sameLine.length < 6 && prevLine.length < 6) {
-        violations.push({
-          file: relPath,
-          line: lineNum,
-          rule: 'unexplained-suppression',
-          message: 'Explain #[allow(...)] with a // <reason> comment on the same or preceding line, or fix the warning.',
-          text: (rawLines[lineNum - 1] ?? code).trim().slice(0, 120),
-        })
-      }
+      violations.push({
+        file: relPath,
+        line: lineNum,
+        rule: 'unexplained-suppression',
+        message: 'Remove #[allow(...)] and fix the warning; under the no-comment policy no comment can justify it.',
+        text: (rawLines[lineNum - 1] ?? code).trim().slice(0, 120),
+      })
     }
   }
+}
+
+function scanTargets(root, fileMap, excludeRegexes, violations, extraAllowed) {
+  let scannedFiles = 0
+  for (const [relPath, lineSet] of [...fileMap.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+    if (excludeRegexes.some(re => re.test(relPath))) continue
+    if (!SLASH_EXT.test(relPath) && !HASH_EXT.test(relPath)) continue
+    const abs = join(root, relPath)
+    if (!existsSync(abs) || !lstatSync(abs).isFile()) continue
+    const buf = readFileSync(abs)
+    if (buf.subarray(0, 8192).includes(0)) continue
+    scannedFiles++
+    checkFile(relPath, buf.toString('utf8'), lineSet, violations, extraAllowed)
+  }
+  return scannedFiles
 }
 
 function main() {
@@ -806,20 +865,19 @@ function main() {
     return 0
   }
 
+  const extraAllowed = compileAllowPatterns(options.allow)
+  const excludeRegexes = [...DEFAULT_EXCLUDES, ...options.exclude].map(glob => new RegExp(`^${globSource(glob)}$`, 'u'))
   const violations = []
-  const triage = []
   let scannedFiles = 0
   let snapshotDrift = null
 
-  if (options.base !== undefined || options.hasFiles) {
-    const excludeRegexes = [...DEFAULT_EXCLUDES, ...options.exclude].map(glob => new RegExp(`^${globSource(glob)}$`, 'u'))
+  const wantsScan = options.base !== undefined || options.hasFiles || options.verifyClean === undefined
+  if (wantsScan) {
     const fileMap = new Map()
     if (options.base !== undefined) {
       const mergeBase = resolveBase(root, options.base)
-      for (const [relPath, lineSet] of collectAddedLines(root, mergeBase)) {
-        fileMap.set(relPath, lineSet)
-      }
-    } else {
+      for (const [relPath, lineSet] of collectAddedLines(root, mergeBase)) fileMap.set(relPath, lineSet)
+    } else if (options.hasFiles) {
       for (const relPath of options.files) {
         const abs = resolve(root, relPath)
         if (!existsSync(abs) || !lstatSync(abs).isFile()) {
@@ -827,18 +885,10 @@ function main() {
         }
         fileMap.set(relPath, null)
       }
+    } else {
+      for (const relPath of collectRepoPaths(root)) fileMap.set(relPath, null)
     }
-
-    for (const [relPath, lineSet] of [...fileMap.entries()].sort(([a], [b]) => a.localeCompare(b))) {
-      if (excludeRegexes.some(re => re.test(relPath))) continue
-      if (!SLASH_EXT.test(relPath) && !HASH_EXT.test(relPath)) continue
-      const abs = join(root, relPath)
-      if (!existsSync(abs) || !lstatSync(abs).isFile()) continue
-      const buf = readFileSync(abs)
-      if (buf.subarray(0, 8192).includes(0)) continue
-      scannedFiles++
-      checkFile(relPath, buf.toString('utf8'), lineSet, violations, triage)
-    }
+    scannedFiles = scanTargets(root, fileMap, excludeRegexes, violations, extraAllowed)
   }
 
   if (options.verifyClean !== undefined) {
@@ -856,8 +906,8 @@ function main() {
     snapshotDrift = diffStates(before, captureState(root))
   }
 
-  const blockingCount = violations.length + (options.strictWarnings ? triage.length : 0) + (snapshotDrift && !snapshotDrift.clean ? 1 : 0)
-  const payload = { ok: blockingCount === 0, scannedFiles, violations, triage, snapshotDrift }
+  const blockingCount = violations.length + (snapshotDrift && !snapshotDrift.clean ? 1 : 0)
+  const payload = { ok: blockingCount === 0, scannedFiles, violations, snapshotDrift }
   if (options.json) {
     console.log(JSON.stringify(payload, null, 2))
   } else {
@@ -873,11 +923,6 @@ function main() {
     if (violations.length > 0) {
       console.error(`verify-diff-hygiene failed (${violations.length} blocking finding(s)):`)
       for (const v of violations) console.error(`  ${v.file}:${v.line}  [${v.rule}] ${v.message}\n      ${v.text}`)
-    }
-    if (triage.length > 0) {
-      const log = options.strictWarnings ? console.error : console.warn
-      log(`verify-diff-hygiene triage (${triage.length} advisory item(s)):`)
-      for (const item of triage) log(`  ${item.file}:${item.line}  [${item.rule}] ${item.message}\n      ${item.text}`)
     }
     if (blockingCount === 0) {
       console.log(`verify-diff-hygiene: ${scannedFiles} source file(s) clean${snapshotDrift ? '; worktree matches snapshot' : ''}.`)

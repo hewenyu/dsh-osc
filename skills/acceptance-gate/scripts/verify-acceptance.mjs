@@ -1,14 +1,5 @@
 #!/usr/bin/env node
 // acceptance-gate v1.0.0
-/**
- * verify-acceptance: replay recorded requirements, recurring issues and regression cases.
- * Reconcile retro evidence with a separate inventory. Only --record writes project rules.
- *
- * Uses isolated external TMPDIR, pipefail shell execution on POSIX, and symlink-safe root
- * containment checks. Zero dependencies; Node.js >= 24.
- *
- * Exit codes: 0 ok, 1 acceptance or retrospective failure or worktree drift, 2 usage/schema error.
- */
 
 import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -433,7 +424,6 @@ function runShell(command, root, tempDir, timeoutMs) {
   const isWin = process.platform === 'win32'
   const cmd = isWin ? (process.env.COMSPEC || 'cmd.exe') : resolvePosixShell()
   const args = isWin ? ['/d', '/s', '/c', command] : ['-e', '-o', 'pipefail', '-c', command]
-  // Shells can report a missing explicit executable as exit 1, the same as a real rejection.
   const program = /^\s*((?:\.{1,2}\/|\/)[\w./-]+)(?=\s|$)/u.exec(command)?.[1]
   const missing = program && !existsSync(resolve(root, program))
   const res = spawnSync(cmd, args, { cwd: root, encoding: 'utf8', env, timeout: timeoutMs, killSignal: 'SIGKILL', maxBuffer: 8 * 1024 * 1024 })
