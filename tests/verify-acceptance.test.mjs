@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, readFileSync, symlinkSync, unlinkSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { describe, it } from 'node:test'
-import { commitAll, git, runAcceptance, sandbox, write } from './helpers.mjs'
+import { commitAll, git, REPO, runAcceptance, sandbox, write } from './helpers.mjs'
 
 const ids = n => Array.from({ length: n }, (_, i) => 's' + (i + 1))
 const inventoryFor = n => ({
@@ -478,6 +478,16 @@ describe('durable acceptance', () => {
     unlinkSync(join(next, ledger))
     commitAll(next, 'remove the whole ledger')
     assert.equal(expectReport(next, 1, ...release).ready, false)
+  })
+
+  it('keeps the project ledger comment-deletion rule and its diagnostic negative control registered', () => {
+    const ledger = JSON.parse(readFileSync(join(REPO, '.github/acceptance.json'), 'utf8'))
+    const criterion = ledger.criteria.find(entry => entry.id === 'repo-wide-comment-deletion')
+    assert.ok(criterion, 'the comment-deletion criterion must stay registered')
+    assert.match(criterion.command, /verify-diff-hygiene\.mjs/u)
+    assert.equal(criterion.negativeExpectExit, 1)
+    assert.match(criterion.negativeCommand, /verify-diff-hygiene\.mjs/u)
+    assert.match(criterion.negativeExpectOutput, /\[comment\]/u)
   })
 
   it('carries open and failing retro guards into the next delivery and refuses guard removal', t => {
