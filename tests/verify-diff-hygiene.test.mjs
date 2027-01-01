@@ -5,56 +5,56 @@ import { describe, it } from 'node:test'
 import { commitAll, git, runUnslop, sandbox, write } from './helpers.mjs'
 
 describe('verify-diff-hygiene (unslop)', () => {
-  it('blocks @ts-ignore, unexplained suppressions, section banners, and unlinked TODOs on added diff lines while ignoring string/regex literals and legacy lines', (t) => {
+  it('fails on every source comment outside the toolchain allowlist, ignores string and regex literals, and never scans Markdown', (t) => {
     const dir = sandbox(t)
-    write(dir, 'src/app.ts', [
-      'const legacy = 1 // @ts-ignore',
-      'export const ok = 1',
-      '',
-    ].join('\n'))
-    git(dir, 'init', '-q')
-    commitAll(dir, 'seed legacy')
-
     write(dir, 'src/clean.ts', [
-      "const s = '@ts-ignore TODO // eslint-disable'",
-      'const r = /@ts-ignore|TODO\\b/u',
-      '// @ts-expect-error: upstream Node 24 type omits signal option',
-      '// eslint-disable-next-line no-console -- CLI entry writes report to stdout',
-      '/** Rejects placeholder lines holding only TODO/TBD. */',
-      '// TODO(#42): switch to streaming output once batch API ships',
-      '// Note: see .agents/notes/implemented/architecture/2026-12-25-code-first-verification-gates.md',
-      'export const result = `${s} ${r.source}`',
+      "const s = '// not a comment'",
+      'const r = /\\/\\/ also not a comment/u',
+      '// prettier-ignore',
+      '/// <reference types="node" />',
+      '/* @__PURE__ */ const pure = () => 1',
+      'export const ok = `${s} ${r.source} ${pure()}`',
       '',
     ].join('\n'))
-    const clean = runUnslop('verify-diff-hygiene.mjs', ['--base', 'HEAD'], dir)
-    assert.equal(clean.code, 0, clean.err)
+    write(dir, 'docs/notes.md', '# Title\n\n<!-- hidden -->\n\nText with a // inside.\n')
+
+    const clean = runUnslop('verify-diff-hygiene.mjs', ['--json'], dir)
+    assert.equal(clean.code, 0, `${clean.out}${clean.err}`)
+    assert.deepEqual(JSON.parse(clean.out).violations, [])
 
     write(dir, 'src/bad.ts', [
+      '// plain narration of the next line',
+      '// TODO fix later',
+      '// ====================',
+      '// IMPORTANT: call init() first',
+      '// const old = 1',
       '// @ts-ignore',
       '// @ts-expect-error: todo',
-      '// eslint-disable-next-line no-console',
-      '// ====================',
-      '// TODO fix later',
       'export const x = 1',
       '',
     ].join('\n'))
-    const bad = runUnslop('verify-diff-hygiene.mjs', ['--base', 'HEAD', '--json'], dir)
+
+    const bad = runUnslop('verify-diff-hygiene.mjs', ['--json'], dir)
     assert.equal(bad.code, 1)
     const parsed = JSON.parse(bad.out)
     const rules = parsed.violations.map(v => v.rule)
     assert.ok(rules.includes('banned-ts-ignore'))
     assert.ok(rules.includes('unexplained-suppression'))
-    assert.ok(rules.includes('section-banner'))
-    assert.ok(rules.includes('unlinked-todo'))
-    assert.ok(!parsed.violations.some(v => v.file === 'src/app.ts'), 'pre-existing lines must not be flagged under --base')
+    assert.equal(rules.filter(rule => rule === 'comment').length, 5)
+    assert.ok(!parsed.violations.some(v => v.file.endsWith('.md')), 'Markdown is out of scope')
+
+    const human = runUnslop('verify-diff-hygiene.mjs', [], dir)
+    assert.equal(human.code, 1)
+    assert.match(human.err, /blocking finding\(s\)/u)
   })
 
-  it('handles Python, Go, Rust lifetimes/raw strings, and shell parameter lengths without false positives', (t) => {
+  it('keeps toolchain directives and explained suppressions across Python, Go, Rust lifetimes, shell, YAML, Ruby, and version headers', (t) => {
     const dir = sandbox(t)
     write(dir, 'app.py', [
+      '# -*- coding: utf-8 -*-',
       'doc = """',
       '# type: ignore',
-      '# TODO unlinked inside triple quote',
+      '# TODO inside a triple-quoted string',
       '"""',
       'x = 1  # type: ignore[assignment]  # legacy plugin API returns Any',
       'y = 2  # noqa: E501',
@@ -62,46 +62,70 @@ describe('verify-diff-hygiene (unslop)', () => {
     ].join('\n'))
     write(dir, 'main.go', [
       'package main',
-      'const raw = `// @ts-ignore`',
+      '',
+      'import _ "embed"',
+      '',
+      '//go:embed data.txt',
+      'var data string',
+      '',
+      'const raw = `// not a comment`',
+      '',
       'func f() {} //nolint:errcheck // best-effort stderr flush',
       '',
     ].join('\n'))
     write(dir, 'lib.rs', [
       "pub fn keep<'a>(s: &'a str) -> &'a str { s }",
       'const RAW: &str = r#"// TODO not a comment"#;',
-      '// Upstream SDK macro expands unused_mut on stable 1.80.',
-      '#[allow(unused_mut)]',
-      'pub fn run() {}',
       '',
     ].join('\n'))
-    write(dir, 'run.sh', '#!/bin/sh\necho "${#VAR}"\necho "$#"\n')
+    write(dir, 'run.sh', '#!/bin/sh\n#SBATCH --job-name=demo\necho "$#"\necho "${#VAR}"\n')
+    write(dir, 'conf.yml', '# yaml-language-server: $schema=./schema.json\nkey: value\n')
+    write(dir, 'entry.mjs', '// unslop v1.2.3\nexport const a = 1\n')
+    write(dir, 'hooks.rb', '# frozen_string_literal: true\nputs 1\n')
 
-    const ok = runUnslop('verify-diff-hygiene.mjs', ['--files', 'app.py', 'main.go', 'lib.rs', 'run.sh'], dir)
-    assert.equal(ok.code, 0, `${ok.out}\n${ok.err}`)
+    const ok = runUnslop('verify-diff-hygiene.mjs', ['--json'], dir)
+    assert.equal(ok.code, 0, `${ok.out}${ok.err}`)
 
-    write(dir, 'bad.py', 'a = 1  # type: ignore\nb = 2  # noqa\n')
+    write(dir, 'bad.py', 'a = 1  # type: ignore\nb = 2  # noqa\nc = 3  # just prose\n')
     write(dir, 'bad.go', 'package main\nfunc g() {} //nolint\n')
     write(dir, 'bad.rs', '#[allow(dead_code)]\nfn unused() {}\n')
-    const fail = runUnslop('verify-diff-hygiene.mjs', ['--files', 'bad.py', 'bad.go', 'bad.rs', '--json'], dir)
+
+    const fail = runUnslop('verify-diff-hygiene.mjs', ['--json'], dir)
     assert.equal(fail.code, 1)
     const parsed = JSON.parse(fail.out)
     assert.equal(parsed.violations.filter(v => v.rule === 'unexplained-suppression').length, 4)
+    assert.equal(parsed.violations.filter(v => v.rule === 'comment').length, 1)
   })
 
-  it('surfaces operational warnings and commented-out code as triage items and fails only with --strict-warnings', (t) => {
+  it('scans the whole repository by default, narrows to added lines under --base, and to named files under --files', (t) => {
     const dir = sandbox(t)
-    write(dir, 'src/triage.ts', [
-      '// IMPORTANT: must call init() first',
-      '// const oldVal = 123',
-      'export const val = 1',
-      '',
-    ].join('\n'))
-    const advisory = runUnslop('verify-diff-hygiene.mjs', ['--files', 'src/triage.ts', '--json'], dir)
-    assert.equal(advisory.code, 0, advisory.err)
-    assert.equal(JSON.parse(advisory.out).triage.length, 2)
+    write(dir, 'src/app.ts', 'const legacy = 1 // @ts-ignore\n// legacy narration\nexport const ok = 1\n')
+    git(dir, 'init', '-q')
+    commitAll(dir, 'seed legacy')
+    write(dir, 'src/new.ts', '// fresh narration\nexport const n = 1\n')
 
-    const strict = runUnslop('verify-diff-hygiene.mjs', ['--files', 'src/triage.ts', '--strict-warnings'], dir)
-    assert.equal(strict.code, 1)
+    const base = runUnslop('verify-diff-hygiene.mjs', ['--base', 'HEAD', '--json'], dir)
+    assert.equal(base.code, 1)
+    assert.deepEqual([...new Set(JSON.parse(base.out).violations.map(v => v.file))], ['src/new.ts'])
+
+    const whole = runUnslop('verify-diff-hygiene.mjs', ['--json'], dir)
+    assert.equal(whole.code, 1)
+    assert.ok(JSON.parse(whole.out).violations.some(v => v.file === 'src/app.ts'))
+
+    const named = runUnslop('verify-diff-hygiene.mjs', ['--files', 'src/app.ts', '--json'], dir)
+    assert.equal(named.code, 1)
+    assert.ok(JSON.parse(named.out).violations.every(v => v.file === 'src/app.ts'))
+  })
+
+  it('keeps extra directives passed through --allow and rejects an invalid pattern with exit 2', (t) => {
+    const dir = sandbox(t)
+    write(dir, 'src/a.ts', '// custom-keep: required by the codegen step\nexport const a = 1\n')
+    assert.equal(runUnslop('verify-diff-hygiene.mjs', ['--json'], dir).code, 1)
+    const allowed = runUnslop('verify-diff-hygiene.mjs', ['--allow', '^custom-keep:', '--json'], dir)
+    assert.equal(allowed.code, 0, `${allowed.out}${allowed.err}`)
+    const invalid = runUnslop('verify-diff-hygiene.mjs', ['--allow', '([', '--json'], dir)
+    assert.equal(invalid.code, 2)
+    assert.match(invalid.err, /not a valid regular expression/u)
   })
 
   it('enforces read-only snapshots and rejects snapshots inside --root or malformed flags with exit 2', (t) => {
@@ -133,7 +157,7 @@ describe('verify-diff-hygiene (unslop)', () => {
     assert.equal(dirty.code, 1)
     assert.match(dirty.err, /added: src\/extra\.js/u)
 
-    assert.equal(runUnslop('verify-diff-hygiene.mjs', [], repo).code, 2)
+    assert.equal(runUnslop('verify-diff-hygiene.mjs', ['--snapshot', snap, '--verify-clean', snap], repo).code, 2)
     assert.equal(runUnslop('verify-diff-hygiene.mjs', ['--base', 'HEAD', '--files', 'src/a.js'], repo).code, 2)
   })
 })

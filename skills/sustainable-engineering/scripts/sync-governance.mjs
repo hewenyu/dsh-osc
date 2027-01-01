@@ -1,15 +1,5 @@
 #!/usr/bin/env node
 // sustainable-engineering v1.5.0
-/**
- * sync-governance: detect version/content drift and upgrade vendored governance scripts.
- *
- * Compares `.mjs` scripts copied into a downstream repository (`--target`, default
- * `scripts/governance`) against one or more canonical `--source` skill script directories
- * (default: the directory holding this script) by SHA-256 and line-2 version headers.
- * Zero dependencies; Node.js >= 24.
- *
- * Exit codes: 0 in sync (or upgraded with --apply), 1 drift detected (--check), 2 usage/config error.
- */
 
 import { createHash } from 'node:crypto'
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs'

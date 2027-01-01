@@ -9,6 +9,15 @@
       "negativeCommand": "dir=$(mktemp -d); printf '%s\\n' '[missing](removed.md)' > \"$dir/README.md\"; node skills/sustainable-engineering/scripts/verify-md-links.mjs --root \"$dir\"",
       "negativeExpectExit": 1,
       "negativeExpectOutput": "removed.md -> missing removed.md"
+    },
+    {
+      "id": "repo-wide-comment-deletion",
+      "requirement": "Delete every source comment except directives the toolchain itself parses, across the whole repository, while Markdown stays out of scope.",
+      "command": "node skills/unslop/scripts/verify-diff-hygiene.mjs",
+      "expectOutput": "source file(s) clean",
+      "negativeCommand": "dir=$(mktemp -d); printf '%s\\n' '// narration' > \"$dir/a.ts\"; printf '%s\\n' '<!-- prose -->' > \"$dir/b.md\"; node skills/unslop/scripts/verify-diff-hygiene.mjs --root \"$dir\"",
+      "negativeExpectExit": 1,
+      "negativeExpectOutput": "[comment] Delete this comment"
     }
   ],
   "regressionSuite": [

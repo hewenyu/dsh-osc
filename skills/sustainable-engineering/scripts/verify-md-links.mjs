@@ -1,18 +1,5 @@
 #!/usr/bin/env node
 // sustainable-engineering v1.5.0
-/**
- * verify-md-links: fail when a relative Markdown link points at a missing file or heading.
- *
- * Checks inline links and images (including balanced parentheses and destinations split across
- * lines) and reference definitions in every Markdown file under the root. Front matter, fenced and
- * indented code, inline code, HTML comments, and URLs with a scheme are ignored. Anchors resolve
- * against ATX and Setext headings with GitHub's slug rules (duplicates get -1, -2, ... against
- * every id already used, as github-slugger does) plus explicit `<a id|name>` targets. This is a
- * deliberately bounded Markdown subset, not a full CommonMark parser. Zero dependencies;
- * Node.js >= 24.
- *
- * Exit codes: 0 all links resolve, 1 broken links, 2 usage or environment error, or no files.
- */
 
 import { execFileSync } from 'node:child_process'
 import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from 'node:fs'
@@ -118,7 +105,6 @@ function globSource(glob, inBrace = false) {
   return source
 }
 
-/** True inside a Git work tree, false when git is absent or the root is not a repository. */
 function isGitWorkTree(root) {
   try {
     return execFileSync('git', ['rev-parse', '--is-inside-work-tree'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim() === 'true'
@@ -241,12 +227,10 @@ function blankInlineCode(text) {
   return text.replace(/(`+)[^`\n][\s\S]*?\1/gu, match => match.replace(/[^\n]/gu, ' '))
 }
 
-/** Blank everything that is not rendered prose while preserving line count and positions. */
 function visibleText(text) {
   return blankInlineCode(visibleBlocks(text).join('\n'))
 }
 
-/** GitHub heading slug: lowercase, drop punctuation except `-` and `_`, spaces become `-`. */
 function slug(heading) {
   return heading
     .replace(/!?\[([^\]]*)\]\([^)]*\)/gu, '$1')
@@ -293,7 +277,6 @@ function anchorsOf(file) {
   return anchors
 }
 
-/** Index of the "]" matching the "[" at `open`, or -1; link text cannot span a blank line. */
 function closingBracket(text, open) {
   let depth = 0
   for (let i = open; i < text.length && i < open + 4000; i++) {
@@ -306,7 +289,6 @@ function closingBracket(text, open) {
   return -1
 }
 
-/** Skip spaces and tabs with at most one line ending. */
 function skipSpace(text, i) {
   let newlines = 0
   while (i < text.length && /[ \t\n]/u.test(text[i])) {
@@ -316,7 +298,6 @@ function skipSpace(text, i) {
   return i
 }
 
-/** Parse "(destination title?)" starting just after "("; returns the destination or null. */
 function inlineDestination(text, start) {
   let i = skipSpace(text, start)
   if (i === -1) return null
@@ -449,7 +430,6 @@ function main() {
         try {
           wanted = decodeURIComponent(anchor)
         } catch {
-          // Keep the raw anchor; the lookup below reports it as missing.
         }
         if (!anchorsOf(resolved).has(wanted.toLowerCase())) {
           broken.push(`${file}:${line}: ${target} -> no heading or anchor "#${anchor}" in ${relative(root, resolved)}`)

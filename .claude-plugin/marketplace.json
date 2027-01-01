@@ -26,8 +26,8 @@
     },
     {
       "name": "unslop",
-      "version": "1.2.1",
-      "description": "Plain-language briefings, anti-calque localization, and pre-PR code/prose hygiene backed by verify-diff-hygiene.mjs: block @ts-ignore, unexplained suppressions, banners, and unlinked task markers, verify symlink-safe read-only snapshots, and cut AI filler.",
+      "version": "2.0.0",
+      "description": "Plain-language briefings, anti-calque localization, and pre-PR code/prose hygiene backed by verify-diff-hygiene.mjs: delete every source comment except toolchain directives, block @ts-ignore and unexplained suppressions, verify symlink-safe read-only snapshots, and cut AI filler.",
       "source": "./",
       "strict": false,
       "skills": ["./skills/unslop"],

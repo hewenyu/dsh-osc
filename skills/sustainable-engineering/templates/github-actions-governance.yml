@@ -1,7 +1,3 @@
-# Copy to .github/workflows/governance.yml. CI is the exhaustive gate: every check runs on
-# every pull request, regardless of what the local hooks covered. Steps for scripts you have
-# not installed yet are skipped, so the file works from Week 1 onward.
-# GitHub expressions are passed through env, never pasted into shell text.
 name: governance
 
 on:
@@ -18,7 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0 # --base needs the base branch history
+          fetch-depth: 0
 
       - uses: actions/setup-node@v4
         with:
@@ -34,9 +30,6 @@ jobs:
           fi
           printf 'GOV_BASE=%s\n' "$base" >> "$GITHUB_ENV"
 
-      # Policy overrides (ceilings, frozen notes/append-only, ratchet loosening) are enforced at PR
-      # review (BASE_REF only; protect the branch so changes land through PRs). Push runs skip --base
-      # so an approved governance-override merge keeps main green.
       - name: Doc word budgets (ceilings only rise with the governance-override label)
         env:
           BASE_REF: ${{ github.base_ref }}
@@ -74,8 +67,6 @@ jobs:
           if [ -n "$BASE_REF" ] && [ "$OVERRIDE" = "true" ]; then set -- "$@" --allow-frozen-change; fi
           node scripts/governance/verify-governance-tree.mjs "$@"
 
-      # Growing team: skipped only while no ratchet exists here or at the comparison base, so
-      # deleting an adopted baseline, or committing a config without one, fails loudly.
       - name: Legacy ratchet (no new findings; no loosening relative to the base)
         env:
           BASE_REF: ${{ github.base_ref }}
@@ -97,12 +88,3 @@ jobs:
           if [ -n "$BASE_REF" ] && [ "$OVERRIDE" = "true" ]; then set -- "$@" --allow-loosening; fi
           node scripts/governance/ratchet-baseline.mjs "$@"
 
-      # Generated-artifact freshness: prefer the generator's own --check mode. Otherwise
-      # regenerate and fail on modified or untracked output:
-      # - name: Generated catalogs are fresh
-      #   run: |
-      #     <your generator>
-      #     git diff --exit-code -- <generated paths>
-      #     test -z "$(git status --porcelain --untracked-files=all -- <generated paths>)"
-
-      # Your stack's exhaustive gates: full tests with coverage, typecheck, lint, build.

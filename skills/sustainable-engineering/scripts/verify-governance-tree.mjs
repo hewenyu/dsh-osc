@@ -1,17 +1,5 @@
 #!/usr/bin/env node
 // sustainable-engineering v1.5.0
-/**
- * verify-governance-tree: enforce structural repository governance invariants.
- *
- * Checks AGENTS.md/CLAUDE.md delegation (non-symlink @AGENTS.md and no verbatim root rules in
- * subtree files), live path/script/flag references in AGENTS.md and --check-refs targets,
- * postmortem naming/sections/guardrail links/inbound references, append-only directories
- * (duplicate sequence prefixes and merge-base freeze), bilingual Markdown structural and link-set
- * parity, direct dependency additions requiring Agent Notes, and mixed move/edit change faces.
- * Zero dependencies; Node.js >= 24.
- *
- * Exit codes: 0 ok, 1 violations found, 2 usage, config, or environment error.
- */
 
 import { execFileSync } from 'node:child_process'
 import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from 'node:fs'

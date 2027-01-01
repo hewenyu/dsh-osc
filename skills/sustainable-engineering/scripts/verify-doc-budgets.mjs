@@ -1,18 +1,5 @@
 #!/usr/bin/env node
 // sustainable-engineering v1.5.0
-/**
- * verify-doc-budgets: enforce word-count ceilings on standing documents.
- *
- * Reads a JSON manifest mapping repository-relative paths or globs (*, **, ?, {a,b}) to positive
- * integer ceilings and fails when a listed exact file is missing or any budgeted file exceeds its
- * effective ceiling. Exact entries override globs; when multiple globs match a file, the lowest
- * ceiling wins. Counting matches `wc -w` for text without CJK characters; each Han, Hiragana, or
- * Katakana character counts as one word. With `--base <ref>`, relative to the merge-base of the
- * ref and HEAD, any raised ceiling, removed entry, or higher effective ceiling on any path fails
- * unless `--allow-ceiling-change` is passed. Zero dependencies; Node.js >= 24.
- *
- * Exit codes: 0 within budget (or --list), 1 budget violation, 2 usage, manifest, or environment error.
- */
 
 import { execFileSync } from 'node:child_process'
 import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from 'node:fs'
@@ -55,11 +42,6 @@ const GLOB_META = /[*?{}]/u
 
 class UsageError extends Error {}
 
-/**
- * Count words: whitespace-delimited tokens, with each CJK character counted separately.
- * @param {string} text - document text.
- * @returns {number} word count.
- */
 function countWords(text) {
   return text
     .replace(CJK, ' x ')
@@ -162,7 +144,6 @@ function canonicalizeKey(rawKey) {
   return canonical
 }
 
-/** Validate a parsed manifest and split exact paths from glob defaults. */
 function buildManifest(value, what) {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     throw new UsageError(`${what} must be a JSON object mapping paths to ceilings`)
@@ -289,7 +270,6 @@ function git(root, args, quiet = false) {
   }
 }
 
-/** Resolve --base and read the manifest and regular file list at the merge-base. */
 function loadBase(root, ref, manifestRel) {
   if (git(root, ['rev-parse', '--is-inside-work-tree']).trim() !== 'true') throw new UsageError(`--base needs a Git work tree; ${root} is not one`)
   const oid = git(root, ['rev-parse', '--verify', '--quiet', '--end-of-options', `${ref}^{commit}`], true)

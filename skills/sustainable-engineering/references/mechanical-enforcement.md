@@ -61,9 +61,9 @@ Anything derivable from source or authoritative specs (API tables, config catalo
 | Local, by judgment | The narrowest test that fails on this change's regression | Evidence | Minutes |
 | CI | Every gate, full test matrix, coverage, platforms, build | Exhaustive authority | Whatever it takes |
 
-- **Hooks stay fast.** Slow hooks get bypassed with `--no-verify`. Start from [templates/lefthook.yml](../templates/lefthook.yml).
+- **Hooks stay fast.** Slow hooks get bypassed with `--no-verify`. Copy [templates/lefthook.yml](../templates/lefthook.yml) to `lefthook.yml` and run `npx lefthook install`. The governance scripts read the working tree, not only staged content, so an unstaged draft note can fail a commit: stash it or move that job to pre-push.
 - **Focused local evidence.** Pick checks from `git diff --name-only <base>...` instead of running the full suite.
-- **CI owns exhaustiveness.** [templates/github-actions-governance.yml](../templates/github-actions-governance.yml) wires these scripts with `--base`.
+- **CI owns exhaustiveness.** Copy [templates/github-actions-governance.yml](../templates/github-actions-governance.yml) to `.github/workflows/governance.yml`; it wires these scripts with `--base` and passes GitHub expressions through `env`, never into shell text. Steps for scripts you have not installed yet skip themselves, so the file works from Week 1 onward.
 
 ## Negative controls: prove the guard fails
 

@@ -87,7 +87,6 @@ Two loaders disagreed on defaults.
 One read path for configuration.
 `
 
-/** Parse constrained YAML frontmatter (plain scalars, quoted strings, and > / | block scalars) and reject illegal unquoted ": ". */
 export function parseSkillFrontmatter(text) {
   const match = /^---\n([\s\S]*?)\n---\n/u.exec(text)
   if (!match) throw new Error('missing YAML frontmatter delimiter')

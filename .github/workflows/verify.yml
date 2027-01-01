@@ -33,8 +33,6 @@ jobs:
           fi
           node skills/acceptance-gate/scripts/verify-acceptance.mjs --project --base "$BASE_SHA" --timeout-ms 60000
 
-      # Policy overrides are enforced at PR review (BASE_REF only; protect the branch so changes
-      # land through PRs). Push runs skip --base so an approved governance-override merge keeps main green.
       - name: Word budgets (SKILL.md, references, AGENTS.md, READMEs, live notes)
         env:
           BASE_REF: ${{ github.base_ref }}
@@ -71,15 +69,8 @@ jobs:
       - name: Ownership manifest integrity
         run: node skills/doc-stewardship/scripts/docs-context.mjs --manifest .github/docs-ownership.manifest.json --check
 
-      - name: Diff comment and suppression hygiene
-        env:
-          BASE_REF: ${{ github.base_ref }}
-        run: |
-          if [ -n "$BASE_REF" ]; then
-            node skills/unslop/scripts/verify-diff-hygiene.mjs --base "origin/$BASE_REF"
-          else
-            echo "no PR base ref on push: diff hygiene skipped"
-          fi
+      - name: Source comment and suppression hygiene
+        run: node skills/unslop/scripts/verify-diff-hygiene.mjs
 
   macos-acceptance:
     runs-on: macos-latest

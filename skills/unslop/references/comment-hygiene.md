@@ -1,35 +1,36 @@
-# Comment hygiene, suppression triage, and constraint encoding
+# Comment deletion, suppression triage, and constraint encoding
 
-Detailed rules for Pass 1 of `unslop`: auditing source comments from a fresh perspective, handling lint/type suppressions, and converting fragile text warnings into structural guarantees.
+Detailed rules for Pass 1 of `unslop`: deleting source comments, handling lint/type suppressions, and converting fragile text warnings into structural guarantees.
 
-## Mechanical pre-scan before LLM audit
+## Why every comment goes
 
-Run [`../scripts/verify-diff-hygiene.mjs`](../scripts/verify-diff-hygiene.mjs) first on `--base <ref>` or `--files <path>...` (`--json`). It lexes strings, templates, regexes, and Rust raw strings/lifetimes so only real comments are inspected:
+A comment is a second copy of the code's intent: written once, read forever, and free to drift. It spends the attention an agent needs for the code itself, and it lets a reviewer accept a confusing function because a sentence excuses it. Delete it. When the fact behind a comment matters, give it a home that is checked or a shape that cannot drift.
 
-- Fix every blocking `banned-ts-ignore`, `unexplained-suppression`, `section-banner`, and `unlinked-todo` violation before review.
-- Treat `triage[]` (`operational-warning`, `commented-out-code`) as starting leads for encoding or deletion (use `--strict-warnings` in CI to fail on them).
+## Toolchain allowlist
 
-## Fresh-context comment audit
+[`../scripts/verify-diff-hygiene.mjs`](../scripts/verify-diff-hygiene.mjs) scans every code file in the repository and fails on every comment except a directive the toolchain itself parses:
 
-After mechanical violations are cleared, an agent that just wrote a function is still blind to narration excusing messy structure. On multi-file diffs, spawn a **read-only subagent** given only the diff (or target files) and this brief:
+- **Build and codegen:** `//go:embed`, `//go:generate`, `//go:build`, `// +build`, `/// <reference ... />`, `@__PURE__` / `@__NO_SIDE_EFFECTS__`, `webpackChunkName` and its siblings, `#SBATCH` and other scheduler directives.
+- **Formatter and tooling:** `prettier-ignore`, `biome-ignore`, `# fmt: off|on|skip`, `# yapf:`, `# isort:`, `# rubocop:disable`, `# yaml-language-server:`.
+- **Coverage and typing:** `istanbul ignore`, `c8 ignore`, `v8 ignore`, `# pragma: no cover`, `# pyright: ignore`, `# mypy:`.
+- **File-level markers:** the shebang, `# -*- coding: utf-8 -*-`, `# encoding:`, `# frozen_string_literal:`, `# typed:`, and the release version header read by `sync-governance.mjs`.
 
-> Audit every remaining comment in scope. Touch no files. Allow a comment to survive only if it is (1) a license header, (2) proven non-obvious behavior forced by an external dependency, OS, or protocol we cannot reshape, (3) a formatter directive, or an explained suppression on a genuinely faulty or style-only rule, (4) a public API signature contract docstring, or (5) a one-line link to an issue, RFC, postmortem, or decision note for a constraint code cannot express. Everything else fails:
-> - Narration, redundant explanations, and reasoning transcripts → mark `DELETE`.
-> - Comments explaining surprising behavior in *our own* code → mark the exact symbol `MUST KILL (reshape)` and state the rename, extraction, or type change that makes it self-evident. Never shorten an alibi into a smaller comment.
-> - Module/public contract blocks or historical rationale blocks → mark `RELOCATE` (`docs/` for live contracts; `.agents/notes/` for decision rationale).
-> - Operational warnings (`IMPORTANT`, `do not remove`, `must call X before Y`) → trace callers and history (`git log -S`); mark `ENCODE` with the cheapest structural check.
+A project with its own directive passes `--allow <regex>`; the pattern matches the trimmed comment body. The default list stays deliberately small: an allowlist that grows to cover "useful" comments rebuilds the problem it exists to remove.
 
-## Vetting auditor flags before editing
+## Suppression triage
 
-The caller vets every flag before changing code:
+Two categories stay blocking regardless of the allowlist:
 
-- **Never break intentional safety code.** Reject any flag that misreads a legitimate guard, teardown step, or external protocol requirement as dead weight.
-- **Trace before deleting warnings.** Before removing `IMPORTANT`, `do not remove`, or `hack for X`, trace its callers and check `git log -S` or `.agents/notes/`. If it guards an external quirk still live today, keep a tight one-line citation. If it guards an internal fragility, reshape or encode it.
-- **Keep reshapes surgical.** Fix trivial `MUST KILL` flags directly in scope: rename misleading identifiers, extract a predicate with an exact name, replace `any` or loose option bags with discriminated unions, delete unreachable branches. If a fix requires changing cross-module architecture, sketch the design and ask for approval rather than widening the PR unannounced.
+- `@ts-ignore` is never acceptable. Fix the boundary type, or use an explained `@ts-expect-error`.
+- A suppression directive that silences a check must be deleted, or kept only with an exact rule name and a concrete reason. `isExplained*` in the script accepts `@ts-expect-error: <reason>`, `eslint-disable-next-line rule -- <reason>`, `# type: ignore[code]  # <reason>`, `# noqa: CODE`, and `//nolint:linter // <reason>`. A placeholder reason (`todo`, `fix`, `later`) fails.
+
+Rust `#[allow(...)]` is an attribute, not a comment, so no comment can justify it: the check fails on every occurrence. Fix the warning.
+
+Prefer a structural fix over any suppression: narrow the type, split the function, or make the invalid call unrepresentable.
 
 ## Encoding operational constraints
 
-When a comment warns future readers not to break an invariant (`// do not reorder these fields`, `// talk to auth team before changing`, `// must close stream before deleting temp dir`), prose alone will eventually be skipped. Pick the **highest-leverage in-scope mechanism**:
+When a comment warns future readers not to break an invariant (`// do not reorder these fields`, `// must close stream before deleting temp dir`), deleting it silently would lose the constraint. Pick the **highest-leverage in-scope mechanism** first, then delete the comment:
 
 | Level | Mechanism | Example |
 |---|---|---|
@@ -38,8 +39,19 @@ When a comment warns future readers not to break an invariant (`// do not reorde
 | 3. Behavior test | Real-entry regression test that fails if violated | Test that partial shutdown flushes records before removing temp files |
 | 4. Lint / ratchet / CODEOWNERS | Static check naming the replacement, or owner gate | Ratchet banning raw `.kill(` outside the process supervisor; `CODEOWNERS` on auth schemas |
 
-Once encoded and verified failing when broken, delete the warning comment. If unattended mode lacks permission to add a gate outside scope, leave a concise `ENCODE OPEN` item in the final report.
+When no mechanism is reachable in scope, report an `ENCODE OPEN` item naming the invariant and the cheapest gate that would hold it.
+
+## Fresh-context audit
+
+The script catches what a regex can see. A comment can also carry a contract or a decision in prose the script only flags as a plain `comment`. Before deleting a flagged comment on a non-trivial change, read it and route it:
+
+- **Module or public contract** → consolidate into the owning `docs/` file or module `README.md`.
+- **Rationale or rejected options** → `.agents/notes/` when the repository keeps decision notes.
+- **A surprising behavior in our own code** → reshape names, helpers, or types so the code says it, then delete the comment.
+- **A warning about an external quirk** → a real-entry test or a ratchet, not a sentence.
+
+Never shorten an alibi into a smaller comment, and never move function-by-function narration into `docs/`: that copy rots faster than the comment did.
 
 ## Provenance
 
-Adapted from [Lauren Tan (`@poteto`) / pstack](https://github.com/cursor/plugins/tree/main/pstack) (`no-comments`, `comment-sicko`, and `encode-lessons-in-structure`, MIT), extended with four-way contract/rationale routing into `docs/` and `.agents/notes/`.
+Adapted from [Lauren Tan (`@poteto`) / pstack](https://github.com/cursor/plugins/tree/main/pstack) (`no-comments`, `comment-sicko`, and `encode-lessons-in-structure`, MIT).

@@ -1,22 +1,5 @@
 #!/usr/bin/env node
 // sustainable-engineering v1.5.0
-/**
- * ratchet-baseline: freeze existing violations of a rule and reject every new one.
- *
- * A regex rule matches one line at a time, or the whole file with `"multiline": true`; an
- * external rule takes findings from another linter through `--findings <json>` or `--sarif <file>`.
- * A finding is keyed by its repository path and a fingerprint of its rule id plus either the
- * whitespace-collapsed full line (default) or matched text (`"fingerprint": "match"`), with an
- * exact count per fingerprint. Fixing a recorded finding leaves a stale entry that blocks the
- * check until `--prune` retires it, so the baseline only shrinks. `--base <ref>` compares the
- * config and baseline with the merge-base of <ref> and HEAD and fails on any loosening unless
- * `--allow-loosening` is passed; `--prune --base <ref>` carries allowances along files the
- * change adds or renames (and modified existing files with `--carry-existing`). No command adds
- * an allowance to a recorded rule. Zero dependencies; Node.js >= 24.
- *
- * Exit codes: 0 clean, 1 new, stale, unrecorded, or loosened findings, 2 usage, config, or
- * environment error.
- */
 
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -245,7 +228,6 @@ function parseJson(text, what) {
 const isObject = item => typeof item === 'object' && item !== null && !Array.isArray(item)
 const isComment = key => key.startsWith('//') || key.startsWith('$')
 
-/** Count matches of a compiled rule in a text, line by line or across the whole text. */
 function countMatches(rule, text) {
   if (rule.multiline) return [...text.matchAll(rule.regex)].length
   return text.split(/\r?\n/u).reduce((sum, line) => sum + [...line.matchAll(rule.regex)].length, 0)
@@ -348,7 +330,6 @@ function toRepoPath(root, path) {
   return relative(root, path).split(sep).join('/')
 }
 
-/** Run git; a missing binary or a failing command is an environment error (exit 2). */
 function git(root, args) {
   try {
     return execFileSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] })
@@ -358,7 +339,6 @@ function git(root, args) {
   }
 }
 
-/** True inside a Git work tree, false when git is absent or the root is not a repository. */
 function isGitWorkTree(root) {
   try {
     return execFileSync('git', ['rev-parse', '--is-inside-work-tree'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim() === 'true'
@@ -388,7 +368,6 @@ function listFiles(root) {
   return files.sort()
 }
 
-/** Resolve --base to the merge-base of the ref and HEAD, rejecting option-shaped refs. */
 function resolveBase(root, ref) {
   if (ref.startsWith('-')) throw new UsageError(`--base must name a commit, not an option: ${ref}`)
   if (!isGitWorkTree(root)) throw new UsageError(`--base needs a Git work tree; ${root} is not one`)
@@ -401,7 +380,6 @@ function resolveBase(root, ref) {
   return git(root, ['merge-base', oid, 'HEAD']).trim()
 }
 
-/** File content at a commit, or null when the path does not exist there. */
 function gitShow(root, rev, path) {
   try {
     execFileSync('git', ['cat-file', '-e', `${rev}:./${path}`], { cwd: root, stdio: ['ignore', 'ignore', 'ignore'] })
@@ -537,10 +515,6 @@ function readSarif(root, path, config) {
   return findings
 }
 
-/**
- * Scan the repository. Returns counts (rule -> file -> fingerprint -> count), every finding's
- * location, and the number of files each regex rule scanned.
- */
 function scan(root, config, findingsPath, sarifPath) {
   const active = config.rules.filter(rule => rule.kind !== 'retired')
   const counts = Object.fromEntries(active.map(rule => [rule.id, {}]))
@@ -635,7 +609,6 @@ function writeBaseline(path, counts) {
   }
 }
 
-/** Match findings against allowances; returns findings without allowance and unused allowances. */
 function compare(baseline, locations, config) {
   const remaining = structuredClone(baseline)
   const added = []
@@ -664,7 +637,6 @@ function total(counts) {
   return sum
 }
 
-/** Rules recorded in one place but not the other: both block check and prune. */
 function structureProblems(baseline, config) {
   const problems = []
   for (const rule of config.rules) {
@@ -681,18 +653,12 @@ function structureProblems(baseline, config) {
   return problems
 }
 
-/** Per-fingerprint totals across files for one rule's baseline entry. */
 function totalsByFingerprint(files) {
   const totals = new Map()
   for (const prints of Object.values(files ?? {})) for (const [key, count] of Object.entries(prints)) totals.set(key, (totals.get(key) ?? 0) + count)
   return totals
 }
 
-/**
- * Everything this change loosens relative to the config and baseline at the merge-base. When the
- * config path is new (a relocated config), the baseline at the current baseline path still
- * anchors the comparison. `found` is false when no baseline existed at the merge-base.
- */
 function loosening(root, mergeBase, configRel, config, baseline) {
   const baseText = gitShow(root, mergeBase, configRel)
   let baseConfig = null
@@ -755,7 +721,6 @@ function loosening(root, mergeBase, configRel, config, baseline) {
   return { problems, found: true }
 }
 
-/** Files this change adds, renames, or (with carryExisting) modifies relative to the merge-base. */
 function movedTargets(root, mergeBase, carryExisting = false) {
   const targets = new Map()
   const fields = git(root, ['diff', '--name-status', '-M', '--no-ext-diff', '--relative', '-z', mergeBase, '--']).split('\0')
@@ -775,11 +740,6 @@ function movedTargets(root, mergeBase, carryExisting = false) {
   return targets
 }
 
-/**
- * Carry allowances whose finding moved verbatim into a file the change adds or renames. Each
- * transfer takes an unused allowance with the same rule and fingerprint, preferring the rename
- * source, so per-fingerprint totals never grow.
- */
 function rekeyMoves(baseline, locations, targets) {
   const result = structuredClone(baseline)
   const found = {}

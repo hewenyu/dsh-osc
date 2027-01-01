@@ -62,9 +62,9 @@ DEST=~/.agents/skills             # Codex 用户全局；Antigravity 用 ~/.gemi
 
 | Skill | 何时调用 | 核心动作 |
 |---|---|---|
-| [`sustainable-engineering`](skills/sustainable-engineering/SKILL.md) | 搭治理、做特性、写复盘 | `AGENTS.md` 预算、人话与术语默认规范、决策笔记、棘轮、默认无注释 |
+| [`sustainable-engineering`](skills/sustainable-engineering/SKILL.md) | 搭治理、做特性、写复盘 | `AGENTS.md` 预算、人话与术语默认规范、决策笔记、棘轮、全仓注释清零 |
 | [`doc-stewardship`](skills/doc-stewardship/SKILL.md) | 小 PR 后同步与剪枝 | `docs-context.mjs` 路由、增量补漏、按职责拆分高频改动文档 |
-| [`unslop`](skills/unslop/SKILL.md) | 说人话、去机翻味、提 PR 前清稿 | 人话简报、拒“夹具/工件”硬译、晦涩注释促重构、警告转门禁、去 AI 腔 |
+| [`unslop`](skills/unslop/SKILL.md) | 说人话、去机翻味、提 PR 前清稿 | 人话简报、拒“夹具/工件”硬译、删除全部注释（只留工具链指令）、警告转门禁、去 AI 腔 |
 | [`adversarial-review`](skills/adversarial-review/SKILL.md) | 合 PR 前挑刺与查影响 | 只读复现问题 + 除搜调用处外运行代码验证安全条件 |
 | [`acceptance-gate`](skills/acceptance-gate/SKILL.md) | 新会话开始、交付前、返工复盘 | 从 Git 读取旧用例，核对失败原因、签字状态与会话清单 |
 
@@ -102,9 +102,9 @@ $ node scripts/governance/ratchet-baseline.mjs --sarif eslint.sarif --base origi
 ratchet-baseline failed: 1 new finding(s)
   [no-ts-any-cast] src/worker/shutdown.ts:42  const p = proc as any
 
-$ node skills/unslop/scripts/verify-diff-hygiene.mjs --base origin/main
+$ node skills/unslop/scripts/verify-diff-hygiene.mjs
 verify-diff-hygiene failed (1 blocking finding(s)):
-  src/worker/shutdown.ts:42  [banned-ts-ignore] Replace @ts-ignore by fixing the boundary type...
+  src/worker/shutdown.ts:42  [comment] Delete this comment; keep contracts in docs/...
 ```
 
 | 脚本 | 守住什么 | 关键防绕过 |
@@ -116,7 +116,7 @@ verify-diff-hygiene failed (1 blocking finding(s)):
 | [`verify-governance-tree.mjs`](skills/sustainable-engineering/scripts/verify-governance-tree.mjs) | 委托、活引用(`--check-refs`)、复盘、双语 | 禁软链/过期路径/缺脚本与参数 |
 | [`sync-governance.mjs`](skills/sustainable-engineering/scripts/sync-governance.mjs) | 脚本版本/SHA-256 巡检 | `--check` 查漂移、`--apply` 升级 |
 | [`docs-context.mjs`](skills/doc-stewardship/scripts/docs-context.mjs) | 路由、`#锚点` 切片、`coupled`、工作集预算 | 查锚点与耦合集、超字数阻断 |
-| [`verify-diff-hygiene.mjs`](skills/unslop/scripts/verify-diff-hygiene.mjs) | 拦抑制符、横幅与裸标记 | 避开字符串/正则、快照验净 |
+| [`verify-diff-hygiene.mjs`](skills/unslop/scripts/verify-diff-hygiene.mjs) | 注释清零（只留工具链指令）、拦抑制符 | 全仓扫描、避开字符串/正则、快照验净 |
 | [`verify-review-proof.mjs`](skills/adversarial-review/scripts/verify-review-proof.mjs) | 校 `file:line` 并实跑复现 | 失败剔除、防软链逃逸与变动即红 |
 | [`verify-acceptance.mjs`](skills/acceptance-gate/scripts/verify-acceptance.mjs) | 跨会话重跑验收与回归用例 | `--record` 登记，`--project --base` 拦截漏项和改写 |
 
@@ -220,7 +220,7 @@ node skills/sustainable-engineering/scripts/verify-md-links.mjs
 node skills/sustainable-engineering/scripts/verify-agent-notes.mjs --warn-words 900
 node skills/sustainable-engineering/scripts/verify-governance-tree.mjs --bilingual README.md:README.en.md
 node skills/doc-stewardship/scripts/docs-context.mjs --manifest .github/docs-ownership.manifest.json --check
-node skills/unslop/scripts/verify-diff-hygiene.mjs --base master
+node skills/unslop/scripts/verify-diff-hygiene.mjs
 ```
 
 ---

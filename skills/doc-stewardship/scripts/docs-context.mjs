@@ -1,21 +1,5 @@
 #!/usr/bin/env node
 // doc-stewardship v1.3.0
-/**
- * docs-context: compute declared minimum reading context, section-sliced working-set word budgets,
- * coupled contract files, and advisory doc-review candidates from ownership manifest fragments.
- *
- * Three mutually exclusive modes:
- *   --context <path>...   Declared minimum reading list and word count for target paths.
- *   --base <git-ref>      Advisory diff report of affected owners, coupled contracts, and doc
- *                         review candidates between merge-base(<git-ref>, HEAD) and working tree.
- *   --check               Validate manifest schema, file/anchor targets, budgets, and non-empty scopes.
- *
- * Output is declared context and advisory review candidates, never a semantic proof that docs
- * match code. Zero dependencies; Node.js >= 24.
- *
- * Exit codes: 0 valid report/check (including advisory reminders), 1 missing declared doc/note/
- * coupled/anchor target or exceeded working-set budget, 2 usage, schema, empty-scope, or Git error.
- */
 
 import { execFileSync } from 'node:child_process'
 import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from 'node:fs'
