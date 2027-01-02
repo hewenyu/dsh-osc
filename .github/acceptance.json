@@ -13,9 +13,9 @@
     {
       "id": "repo-wide-comment-deletion",
       "requirement": "Delete every source comment except directives the toolchain itself parses, across the whole repository, while Markdown stays out of scope.",
-      "command": "node skills/unslop/scripts/verify-diff-hygiene.mjs",
+      "command": "node skills/sustainable-engineering/scripts/verify-diff-hygiene.mjs",
       "expectOutput": "source file(s) clean",
-      "negativeCommand": "dir=$(mktemp -d); printf '%s\\n' '// narration' > \"$dir/a.ts\"; printf '%s\\n' '<!-- prose -->' > \"$dir/b.md\"; node skills/unslop/scripts/verify-diff-hygiene.mjs --root \"$dir\"",
+      "negativeCommand": "dir=$(mktemp -d); printf '%s\\n' '// narration' > \"$dir/a.ts\"; printf '%s\\n' '<!-- prose -->' > \"$dir/b.md\"; node skills/sustainable-engineering/scripts/verify-diff-hygiene.mjs --root \"$dir\"",
       "negativeExpectExit": 1,
       "negativeExpectOutput": "[comment] Delete this comment"
     }
@@ -77,7 +77,7 @@
   "coupled": [
     {
       "when": [
-        "skills/acceptance-gate/scripts/*.mjs"
+        "skills/sustainable-engineering/scripts/verify-acceptance.mjs"
       ],
       "require": [
         "tests/verify-acceptance.test.mjs"
@@ -100,7 +100,7 @@
       ],
       "guardCommand": "node --test --test-reporter=tap --test-name-pattern=\"rejects missing tools\" tests/verify-acceptance.test.mjs",
       "guardExpectOutput": "ok 1 - rejects missing tools",
-      "guardNegativeCommand": "dir=$(mktemp -d); printf '%s\\n' '{\"criteria\":[{\"id\":\"invalid\",\"requirement\":\"Reject missing tool\",\"command\":\"node --version\",\"negativeCommand\":\"./missing-test-tool\",\"negativeExpectExit\":1,\"negativeExpectOutput\":\"invalid config\"}]}' > \"$dir/spec.json\"; node skills/acceptance-gate/scripts/verify-acceptance.mjs --root \"$dir\" --preview --spec \"$dir/spec.json\"",
+      "guardNegativeCommand": "dir=$(mktemp -d); printf '%s\\n' '{\"criteria\":[{\"id\":\"invalid\",\"requirement\":\"Reject missing tool\",\"command\":\"node --version\",\"negativeCommand\":\"./missing-test-tool\",\"negativeExpectExit\":1,\"negativeExpectOutput\":\"invalid config\"}]}' > \"$dir/spec.json\"; node skills/sustainable-engineering/scripts/verify-acceptance.mjs --root \"$dir\" --preview --spec \"$dir/spec.json\"",
       "guardNegativeExpectExit": 1,
       "guardNegativeExpectOutput": "negative_execution_failed"
     }
