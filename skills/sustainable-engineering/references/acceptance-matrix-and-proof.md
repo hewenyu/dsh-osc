@@ -65,4 +65,6 @@ For a signed manual gate remove `pendingReason` and supply both `signedOffBy` an
 
 Use conditional top-level `coupled` rules for persistent checks. Any changed trigger, including a deletion, requires a present changed path per required glob and a passing content assertion. Criterion-level path lists are for one-off previews. A declared rule without `--base` fails.
 
+When relocating a tool, commit the Git move and its ledger paths together. The history comparison recognizes a `node path` token only for a same-name move detected with at least 85% similarity. An exact trigger follows that move. If a directory is retired, `directory/*.ext` can become the complete list of relocated files only when every previous match moved. Review the trigger set and add coverage for future tools explicitly. Changing a diagnostic or removing a regression still fails.
+
 Run only trusted inputs in an isolated checkout with minimal permissions. POSIX uses a shell with `pipefail`. Windows uses `cmd.exe` and needs explicit pipeline checks. Set `--timeout-ms` per command. Wait for every child process. `--snapshot`, `--check-snapshot`, `--verify-clean` and `--out` use external paths. Snapshots compare observed files and Git status before and after execution. They cannot detect a temporary change that was undone.

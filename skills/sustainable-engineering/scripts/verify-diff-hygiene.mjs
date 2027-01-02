@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// unslop v2.0.0
+// sustainable-engineering v2.0.0
 
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -776,11 +776,13 @@ function checkFile(relPath, content, targetLines, violations, extraAllowed) {
   const isJsTs = JS_TS_EXT.test(relPath)
   const isPy = PY_EXT.test(relPath)
   const isGo = GO_EXT.test(relPath)
+  const packageIndex = isGo ? rawLines.findIndex(line => /^\s*package\s/u.test(line)) : -1
 
   for (const span of parsed.comments) {
     if (!overlaps(span, targetLines)) continue
     const body = span.text
     const trimmed = body.trim()
+    if (span.startLine <= packageIndex && /^\/\/ Code generated .* DO NOT EDIT\.$/u.test(rawLines[span.startLine - 1])) continue
     const snippet = span.raw.trim().split(/\r?\n/u)[0].slice(0, 120)
     const push = (rule, message) => violations.push({ file: relPath, line: span.startLine, rule, message, text: snippet })
 
@@ -849,7 +851,7 @@ function main() {
     return 0
   }
   if (options.version) {
-    console.log(`verify-diff-hygiene (unslop) ${VERSION}`)
+    console.log(`verify-diff-hygiene (sustainable-engineering) ${VERSION}`)
     return 0
   }
   const root = resolve(options.root)

@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { chmodSync, mkdirSync, readFileSync, unlinkSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import { describe, it } from 'node:test'
-import { commitAll, copyTree, git, implemented, REPO, run, runSteward, sandbox, STEWARD_TEMPLATES, TIMEOUT, write } from './helpers.mjs'
+import { commitAll, git, implemented, run, sandbox, SCRIPTS, TEMPLATES, TIMEOUT, write } from './helpers.mjs'
 
-describe('docs-context (doc-stewardship)', () => {
+describe('docs-context', () => {
   const DEFAULT_MANIFEST = 'scripts/governance/docs-ownership.manifest.json'
   const seedRepo = (dir) => {
     write(dir, 'AGENTS.md', '# Root rules\n')
@@ -43,8 +43,8 @@ describe('docs-context (doc-stewardship)', () => {
   it('validates the shipped ownership manifest template once referenced files exist', (t) => {
     const dir = sandbox(t)
     seedRepo(dir)
-    write(dir, DEFAULT_MANIFEST, readFileSync(join(STEWARD_TEMPLATES, 'docs-ownership.manifest.json'), 'utf8'))
-    const res = runSteward('docs-context.mjs', ['--check'], dir)
+    write(dir, DEFAULT_MANIFEST, readFileSync(join(TEMPLATES, 'docs-ownership.manifest.json'), 'utf8'))
+    const res = run('docs-context.mjs', ['--check'], dir)
     assert.equal(res.code, 0, res.err)
     assert.match(res.out, /2 owner\(s\) across 1 manifest\(s\) valid/u)
   })
@@ -58,7 +58,7 @@ describe('docs-context (doc-stewardship)', () => {
       roles: { 'doc-steward': ['docs/shared.md'] },
       owners: [{ id: 'cli-extra', paths: ['packages/cli/src/**'], docs: ['docs/shared.md'] }],
     }))
-    const res = runSteward('docs-context.mjs', [
+    const res = run('docs-context.mjs', [
       '--manifest', DEFAULT_MANIFEST,
       '--manifest', 'packages/*/docs-ownership.json',
       '--context', 'packages/cli/src/new-command.ts', 'cmd/server/main.go', 'README.md',
@@ -78,7 +78,7 @@ describe('docs-context (doc-stewardship)', () => {
     assert.ok(paths.includes('.agents/notes/implemented/architecture/2026-11-20-cli-errors.md'))
 
     unlinkSync(join(dir, 'AGENTS.md'))
-    const warned = runSteward('docs-context.mjs', ['--context', 'cmd/server/main.go'], dir)
+    const warned = run('docs-context.mjs', ['--context', 'cmd/server/main.go'], dir)
     assert.equal(warned.code, 0, warned.err)
     assert.match(warned.out, /warning: root AGENTS\.md not found/u)
   })
@@ -87,26 +87,26 @@ describe('docs-context (doc-stewardship)', () => {
     const dir = sandbox(t)
     seedRepo(dir)
     unlinkSync(join(dir, 'docs/cli.md'))
-    const missing = runSteward('docs-context.mjs', ['--check'], dir)
+    const missing = run('docs-context.mjs', ['--check'], dir)
     assert.equal(missing.code, 1)
     assert.match(missing.err, /missing doc "docs\/cli\.md"/u)
 
     write(dir, 'docs/cli.md', '# CLI\n')
-    assert.equal(runSteward('docs-context.mjs', ['--context', 'cmd/server/main.go', '--role', 'ghost'], dir).code, 2)
-    assert.equal(runSteward('docs-context.mjs', [], dir).code, 2)
-    assert.equal(runSteward('docs-context.mjs', ['--check', '--context', 'cmd/server/main.go'], dir).code, 2)
-    assert.equal(runSteward('docs-context.mjs', ['--check', '--role', 'doc-steward'], dir).code, 2)
+    assert.equal(run('docs-context.mjs', ['--context', 'cmd/server/main.go', '--role', 'ghost'], dir).code, 2)
+    assert.equal(run('docs-context.mjs', [], dir).code, 2)
+    assert.equal(run('docs-context.mjs', ['--check', '--context', 'cmd/server/main.go'], dir).code, 2)
+    assert.equal(run('docs-context.mjs', ['--check', '--role', 'doc-steward'], dir).code, 2)
 
     write(dir, 'packages/opt/docs-ownership.json', JSON.stringify({
       version: 1,
       owners: [{ id: 'optional-pkg', paths: ['packages/opt/src/**'], docs: ['docs/architecture.md'] }],
     }))
-    assert.equal(runSteward('docs-context.mjs', ['--manifest', 'packages/opt/docs-ownership.json', '--check'], dir).code, 2)
+    assert.equal(run('docs-context.mjs', ['--manifest', 'packages/opt/docs-ownership.json', '--check'], dir).code, 2)
     write(dir, 'packages/opt/docs-ownership.json', JSON.stringify({
       version: 1,
       owners: [{ id: 'optional-pkg', paths: ['packages/opt/src/**'], docs: ['docs/architecture.md'], allowEmpty: true }],
     }))
-    const allowed = runSteward('docs-context.mjs', ['--manifest', 'packages/opt/docs-ownership.json', '--check'], dir)
+    const allowed = run('docs-context.mjs', ['--manifest', 'packages/opt/docs-ownership.json', '--check'], dir)
     assert.equal(allowed.code, 0, allowed.err)
     assert.match(allowed.out, /allowEmpty/u)
 
@@ -114,14 +114,14 @@ describe('docs-context (doc-stewardship)', () => {
       version: 1,
       owners: [{ id: 'cli-contract', paths: ['cmd/**'], docs: ['docs/cli.md'] }],
     }))
-    const dup = runSteward('docs-context.mjs', ['--manifest', DEFAULT_MANIFEST, '--manifest', 'packages/dup/docs-ownership.json', '--check'], dir)
+    const dup = run('docs-context.mjs', ['--manifest', DEFAULT_MANIFEST, '--manifest', 'packages/dup/docs-ownership.json', '--check'], dir)
     assert.equal(dup.code, 2)
     assert.match(dup.err, /duplicate owner id "cli-contract"/u)
 
     write(dir, 'bad.json', JSON.stringify({ version: 2, owners: [{ id: 'x', paths: ['a'], docs: ['b'] }] }))
-    assert.equal(runSteward('docs-context.mjs', ['--manifest', 'bad.json', '--check'], dir).code, 2)
+    assert.equal(run('docs-context.mjs', ['--manifest', 'bad.json', '--check'], dir).code, 2)
     write(dir, 'bad.json', JSON.stringify({ version: 1, owners: [{ id: 'x', paths: ['../escape/**'], docs: ['docs/cli.md'] }] }))
-    assert.equal(runSteward('docs-context.mjs', ['--manifest', 'bad.json', '--check'], dir).code, 2)
+    assert.equal(run('docs-context.mjs', ['--manifest', 'bad.json', '--check'], dir).code, 2)
   })
 
   describe('--base advisory diff', () => {
@@ -148,13 +148,13 @@ describe('docs-context (doc-stewardship)', () => {
       git(dir, 'init', '-q')
       commitAll(dir, 'seed')
 
-      const clean = runSteward('docs-context.mjs', ['--base', 'HEAD', '--role', 'steward'], dir)
+      const clean = run('docs-context.mjs', ['--base', 'HEAD', '--role', 'steward'], dir)
       assert.equal(clean.code, 0, clean.err)
       assert.match(clean.out, /\[instructions\] AGENTS\.md/u)
       assert.match(clean.out, /\[role-read\] role\/guide\.md/u)
 
       write(dir, 'src/a.ts', 'export const a = 2\n')
-      const textDiff = runSteward('docs-context.mjs', ['--base', 'HEAD', '--role', 'steward'], dir)
+      const textDiff = run('docs-context.mjs', ['--base', 'HEAD', '--role', 'steward'], dir)
       assert.equal(textDiff.code, 0, textDiff.err)
       assert.ok(textDiff.out.indexOf('[instructions] AGENTS.md') !== -1)
       assert.ok(textDiff.out.indexOf('[instructions] src/AGENTS.md') < textDiff.out.indexOf('[owner-doc] legacy-docs/api.md'))
@@ -165,7 +165,7 @@ describe('docs-context (doc-stewardship)', () => {
         roles: { steward: ['role/guide.md'] },
         owners: [{ id: 'other', paths: ['other/**'], docs: ['docs/other.md'] }],
       }))
-      const removedJson = runSteward('docs-context.mjs', ['--base', 'HEAD', '--role', 'steward', '--json'], dir)
+      const removedJson = run('docs-context.mjs', ['--base', 'HEAD', '--role', 'steward', '--json'], dir)
       assert.equal(removedJson.code, 0, removedJson.err)
       const data = JSON.parse(removedJson.out)
       const ctxPaths = data.declaredContext.map(item => item.path)
@@ -182,7 +182,7 @@ describe('docs-context (doc-stewardship)', () => {
       assert.ok(data.candidateWords > 0)
 
       unlinkSync(join(dir, 'legacy-docs/api.md'))
-      const deletedBaseDoc = runSteward('docs-context.mjs', ['--base', 'HEAD', '--json'], dir)
+      const deletedBaseDoc = run('docs-context.mjs', ['--base', 'HEAD', '--json'], dir)
       assert.equal(deletedBaseDoc.code, 0, deletedBaseDoc.err)
       const removedOwner = JSON.parse(deletedBaseDoc.out).affectedOwners.find(o => o.id === 'old')
       assert.equal(removedOwner.reviewCandidates[0].status, 'base-only-missing')
@@ -200,18 +200,18 @@ describe('docs-context (doc-stewardship)', () => {
 
       unlinkSync(join(dir, DEFAULT_MANIFEST))
       write(dir, 'cmd/server/main.go', 'package main // changed\n')
-      const soleDeleted = runSteward('docs-context.mjs', ['--base', 'HEAD', '--json'], dir)
+      const soleDeleted = run('docs-context.mjs', ['--base', 'HEAD', '--json'], dir)
       assert.equal(soleDeleted.code, 0, soleDeleted.err)
       const soleData = JSON.parse(soleDeleted.out)
       assert.ok(soleData.affectedOwners.some(o => o.id === 'cli-contract' && o.mappingStatus === 'removed'))
 
       unlinkSync(join(dir, 'packages/cli/docs-ownership.json'))
       write(dir, 'packages/cli/src/flags.ts', 'export const verbose = false\n')
-      const globDeleted = runSteward('docs-context.mjs', ['--manifest', 'packages/*/docs-ownership.json', '--base', 'HEAD', '--json'], dir)
+      const globDeleted = run('docs-context.mjs', ['--manifest', 'packages/*/docs-ownership.json', '--base', 'HEAD', '--json'], dir)
       assert.equal(globDeleted.code, 0, globDeleted.err)
       assert.ok(JSON.parse(globDeleted.out).affectedOwners.some(o => o.id === 'cli-frag' && o.mappingStatus === 'removed'))
 
-      assert.equal(runSteward('docs-context.mjs', ['--manifest', 'never-existed.json', '--base', 'HEAD'], dir).code, 2)
+      assert.equal(run('docs-context.mjs', ['--manifest', 'never-existed.json', '--base', 'HEAD'], dir).code, 2)
     })
 
     it('reports untouched and whitespace-touched docs as review candidates (exit 0), handles actual git mv renames, git rm deletes, spaces, and untracked files', (t) => {
@@ -228,7 +228,7 @@ describe('docs-context (doc-stewardship)', () => {
       write(dir, 'internal/storage/untracked file.go', 'package storage\n')
       write(dir, 'README.md', '# Unmapped\n')
 
-      const res = runSteward('docs-context.mjs', ['--base', 'HEAD', '--json'], dir)
+      const res = run('docs-context.mjs', ['--base', 'HEAD', '--json'], dir)
       assert.equal(res.code, 0, res.err)
       const data = JSON.parse(res.out)
       assert.equal(data.firstAdoption, false)
@@ -255,9 +255,9 @@ describe('docs-context (doc-stewardship)', () => {
       git(dir, 'init', '-q')
       commitAll(dir, 'before manifest')
 
-      write(dir, DEFAULT_MANIFEST, readFileSync(join(STEWARD_TEMPLATES, 'docs-ownership.manifest.json'), 'utf8'))
+      write(dir, DEFAULT_MANIFEST, readFileSync(join(TEMPLATES, 'docs-ownership.manifest.json'), 'utf8'))
       write(dir, 'cmd/server/main.go', 'package main // v2\n')
-      const first = runSteward('docs-context.mjs', ['--base', 'HEAD', '--json'], dir)
+      const first = run('docs-context.mjs', ['--base', 'HEAD', '--json'], dir)
       assert.equal(first.code, 0, first.err)
       assert.equal(JSON.parse(first.out).firstAdoption, true)
 
@@ -269,16 +269,16 @@ describe('docs-context (doc-stewardship)', () => {
       write(dir, 'internal/storage/db.go', 'package storage // upstream\n')
       commitAll(dir, 'main storage change')
       git(dir, 'checkout', '-q', 'topic')
-      const stale = runSteward('docs-context.mjs', ['--base', 'main', '--json'], dir)
+      const stale = run('docs-context.mjs', ['--base', 'main', '--json'], dir)
       assert.equal(stale.code, 0, stale.err)
       const staleData = JSON.parse(stale.out)
       assert.deepEqual(staleData.affectedOwners.map(o => o.id), ['cli-contract'])
       assert.ok(!staleData.changedPaths.includes('internal/storage/db.go'))
 
-      assert.equal(runSteward('docs-context.mjs', ['--base', 'no-such-ref'], dir).code, 2)
+      assert.equal(run('docs-context.mjs', ['--base', 'no-such-ref'], dir).code, 2)
       const plain = sandbox(t)
       seedRepo(plain)
-      assert.equal(runSteward('docs-context.mjs', ['--base', 'HEAD'], plain).code, 2)
+      assert.equal(run('docs-context.mjs', ['--base', 'HEAD'], plain).code, 2)
     })
   })
 
@@ -290,7 +290,7 @@ describe('docs-context (doc-stewardship)', () => {
     mkdirSync(locked, { recursive: true })
     chmodSync(locked, 0o000)
     try {
-      const res = runSteward('docs-context.mjs', ['--check'], dir)
+      const res = run('docs-context.mjs', ['--check'], dir)
       assert.equal(res.code, 2)
       assert.match(res.err, /cannot scan directory/u)
       assert.doesNotMatch(res.err, /\n\s+at /u)
@@ -299,18 +299,21 @@ describe('docs-context (doc-stewardship)', () => {
     }
   })
 
-  it('standalone independence: copied doc-stewardship works without sustainable-engineering and has no cross-skill relative links', (t) => {
+  it('keeps section costs exact across mixed newline and nested heading boundaries', t => {
     const dir = sandbox(t)
-    copyTree(resolve(REPO, 'skills/doc-stewardship'), join(dir, 'skills/doc-stewardship'))
-    for (const rel of ['SKILL.md', 'references/stewardship-workflows.md', 'references/ownership-routing.md']) {
-      const text = readFileSync(join(dir, 'skills/doc-stewardship', rel), 'utf8')
-      assert.doesNotMatch(text, /\.\.\/sustainable-engineering/u, `${rel} must not link to sibling skill`)
+    const section = '## Scope\n中文\n### Detail\nvalue'
+    write(dir, 'doc.md', `# Root\n${section.replaceAll('\n', '\r\n')}\n## Other\nnot included`)
+    const cli = write(dir, 'route.mjs', readFileSync(join(SCRIPTS, 'docs-context.mjs')))
+    const check = anchor => {
+      write(dir, DEFAULT_MANIFEST, JSON.stringify({ version: 1, owners: [{ id: 'docs', paths: ['src/**'], docs: ['doc.md#scope', `doc.md#${anchor}`] }] }))
+      return spawnSync(process.execPath, [cli, '--context', 'src/app.ts', '--json'], { cwd: dir, encoding: 'utf8', timeout: TIMEOUT })
     }
-    seedRepo(dir)
-    const standalone = spawnSync(process.execPath, [join(dir, 'skills/doc-stewardship/scripts/docs-context.mjs'), '--check'], { cwd: dir, encoding: 'utf8', timeout: TIMEOUT })
-    assert.equal(standalone.status, 0, standalone.stderr)
-    const links = run('verify-md-links.mjs', ['--root', join(dir, 'skills/doc-stewardship')], dir)
-    assert.equal(links.code, 0, links.err)
+    const result = check('detail')
+    assert.equal(result.status, 0, result.stderr)
+    const context = JSON.parse(result.stdout)
+    assert.equal(context.totalBytes, Buffer.byteLength(section))
+    assert.equal(context.totalWords, 7)
+    assert.equal(check('missing').status, 1)
   })
 
   describe('#anchor slicing, coupled contracts, and working-set budgets', () => {
@@ -350,12 +353,12 @@ describe('docs-context (doc-stewardship)', () => {
         ],
       }))
 
-      const check = runSteward('docs-context.mjs', ['--check', '--json'], dir)
+      const check = run('docs-context.mjs', ['--check', '--json'], dir)
       assert.equal(check.code, 0, check.err)
       const checkData = JSON.parse(check.out)
       assert.ok(checkData.owners[0].contextWords < 40, `expected sliced words < 40, got ${checkData.owners[0].contextWords}`)
 
-      const ctx = runSteward('docs-context.mjs', ['--context', 'src/cli.ts', '--json'], dir)
+      const ctx = run('docs-context.mjs', ['--context', 'src/cli.ts', '--json'], dir)
       assert.equal(ctx.code, 0, ctx.err)
       const ctxData = JSON.parse(ctx.out)
       assert.equal(ctxData.overBudget, false)
@@ -375,25 +378,25 @@ describe('docs-context (doc-stewardship)', () => {
           },
         ],
       }))
-      const ownerOverrideCheck = runSteward('docs-context.mjs', ['--check', '--json'], dir)
+      const ownerOverrideCheck = run('docs-context.mjs', ['--check', '--json'], dir)
       assert.equal(ownerOverrideCheck.code, 0, ownerOverrideCheck.err)
       assert.equal(JSON.parse(ownerOverrideCheck.out).owners[0].maxContextWords, 60)
-      const ownerOverrideCtx = runSteward('docs-context.mjs', ['--context', 'src/cli.ts', '--json'], dir)
+      const ownerOverrideCtx = run('docs-context.mjs', ['--context', 'src/cli.ts', '--json'], dir)
       assert.equal(ownerOverrideCtx.code, 0, ownerOverrideCtx.err)
       assert.equal(JSON.parse(ownerOverrideCtx.out).maxContextWords, 60)
-      assert.equal(runSteward('docs-context.mjs', ['--check', '--max-context-words', '5'], dir).code, 1)
-      assert.equal(runSteward('docs-context.mjs', ['--context', 'src/cli.ts', '--max-context-words', '5'], dir).code, 1)
+      assert.equal(run('docs-context.mjs', ['--check', '--max-context-words', '5'], dir).code, 1)
+      assert.equal(run('docs-context.mjs', ['--context', 'src/cli.ts', '--max-context-words', '5'], dir).code, 1)
 
       git(dir, 'init', '-q')
       commitAll(dir, 'seed')
       write(dir, 'src/cli.ts', 'export const flag = false\n')
-      const diffOk = runSteward('docs-context.mjs', ['--base', 'HEAD', '--json'], dir)
+      const diffOk = run('docs-context.mjs', ['--base', 'HEAD', '--json'], dir)
       assert.equal(diffOk.code, 0, diffOk.err)
       assert.deepEqual(JSON.parse(diffOk.out).affectedOwners[0].coupledFiles, [
         { path: 'src/schema.ts', touched: false, status: 'current' },
       ])
 
-      const diffOverCli = runSteward('docs-context.mjs', ['--base', 'HEAD', '--max-context-words', '5'], dir)
+      const diffOverCli = run('docs-context.mjs', ['--base', 'HEAD', '--max-context-words', '5'], dir)
       assert.equal(diffOverCli.code, 1)
       assert.match(diffOverCli.err, /exceeds --max-context-words 5/u)
     })
@@ -408,7 +411,7 @@ describe('docs-context (doc-stewardship)', () => {
         version: 1,
         owners: [{ id: 'a', paths: ['src/**'], docs: ['docs/manual.md#missing-section'] }],
       }))
-      const badAnchor = runSteward('docs-context.mjs', ['--check'], dir)
+      const badAnchor = run('docs-context.mjs', ['--check'], dir)
       assert.equal(badAnchor.code, 1)
       assert.match(badAnchor.err, /missing anchor "#missing-section"/u)
 
@@ -416,19 +419,19 @@ describe('docs-context (doc-stewardship)', () => {
         version: 1,
         owners: [{ id: 'a', paths: ['src/**'], docs: ['src/a.ts#section'] }],
       }))
-      assert.equal(runSteward('docs-context.mjs', ['--check'], dir).code, 2)
+      assert.equal(run('docs-context.mjs', ['--check'], dir).code, 2)
 
       write(dir, DEFAULT_MANIFEST, JSON.stringify({
         version: 1,
         owners: [{ id: 'a', paths: ['src/**'], docs: ['docs/manual.md'], coupled: ['docs/manual.md#present'] }],
       }))
-      assert.equal(runSteward('docs-context.mjs', ['--check'], dir).code, 2)
+      assert.equal(run('docs-context.mjs', ['--check'], dir).code, 2)
 
       write(dir, DEFAULT_MANIFEST, JSON.stringify({
         version: 1,
         owners: [{ id: 'a', paths: ['src/**'], docs: ['docs/manual.md'], coupled: ['src/missing.ts'] }],
       }))
-      const badCoupled = runSteward('docs-context.mjs', ['--check'], dir)
+      const badCoupled = run('docs-context.mjs', ['--check'], dir)
       assert.equal(badCoupled.code, 1)
       assert.match(badCoupled.err, /missing coupled target "src\/missing\.ts"/u)
 
@@ -437,14 +440,14 @@ describe('docs-context (doc-stewardship)', () => {
         maxContextWords: 10,
         owners: [{ id: 'a', paths: ['src/**'], docs: ['docs/manual.md'] }],
       }))
-      assert.equal(runSteward('docs-context.mjs', ['--check'], dir).code, 1)
-      assert.equal(runSteward('docs-context.mjs', ['--context', 'src/a.ts'], dir).code, 1)
-      assert.equal(runSteward('docs-context.mjs', ['--context', 'src/a.ts', '--max-context-words', '0'], dir).code, 2)
+      assert.equal(run('docs-context.mjs', ['--check'], dir).code, 1)
+      assert.equal(run('docs-context.mjs', ['--context', 'src/a.ts'], dir).code, 1)
+      assert.equal(run('docs-context.mjs', ['--context', 'src/a.ts', '--max-context-words', '0'], dir).code, 2)
 
       git(dir, 'init', '-q')
       commitAll(dir, 'seed')
       write(dir, 'src/a.ts', 'export const a = 2\n')
-      const baseAdvisory = runSteward('docs-context.mjs', ['--base', 'HEAD', '--json'], dir)
+      const baseAdvisory = run('docs-context.mjs', ['--base', 'HEAD', '--json'], dir)
       assert.equal(baseAdvisory.code, 0, baseAdvisory.err)
       assert.ok(JSON.parse(baseAdvisory.out).warnings.some(w => /exceeds budget 10/u.test(w)))
     })
@@ -502,7 +505,7 @@ describe('docs-context (doc-stewardship)', () => {
         version: 1,
         owners: [{ id: 'fake', paths: ['src/**'], docs: ['docs/spec.md#fake-heading'] }],
       }))
-      const fakeAnchor = runSteward('docs-context.mjs', ['--check'], dir)
+      const fakeAnchor = run('docs-context.mjs', ['--check'], dir)
       assert.equal(fakeAnchor.code, 1)
       assert.match(fakeAnchor.err, /missing anchor "#fake-heading"/u)
 
@@ -510,10 +513,10 @@ describe('docs-context (doc-stewardship)', () => {
         version: 1,
         owners: [{ id: 'arch', paths: ['src/**'], docs: ['docs/spec.md#real---flag-section'], read: ['.agents/notes/archived/process/2026-01-01-old.md'] }],
       }))
-      const archivedCheck = runSteward('docs-context.mjs', ['--check'], dir)
+      const archivedCheck = run('docs-context.mjs', ['--check'], dir)
       assert.equal(archivedCheck.code, 1)
       assert.match(archivedCheck.err, /archived note.*cannot be pinned/u)
-      const archivedCtx = runSteward('docs-context.mjs', ['--context', 'src/mod.ts', '--json'], dir)
+      const archivedCtx = run('docs-context.mjs', ['--context', 'src/mod.ts', '--json'], dir)
       assert.equal(archivedCtx.code, 0, archivedCtx.err)
       assert.ok(JSON.parse(archivedCtx.out).warnings.some(w => /archived note/u.test(w)))
 
@@ -522,10 +525,10 @@ describe('docs-context (doc-stewardship)', () => {
         maxContextWords: 200,
         owners: [{ id: 'dense', paths: ['data/**'], docs: ['docs/spec.md#real---flag-section'], coupled: ['data/compact.json'] }],
       }))
-      const denseCheck = runSteward('docs-context.mjs', ['--check'], dir)
+      const denseCheck = run('docs-context.mjs', ['--check'], dir)
       assert.equal(denseCheck.code, 1)
       assert.match(denseCheck.err, /effective word\(s\)/u)
-      const denseCtx = runSteward('docs-context.mjs', ['--context', 'data/compact.json', '--json'], dir)
+      const denseCtx = run('docs-context.mjs', ['--context', 'data/compact.json', '--json'], dir)
       assert.equal(denseCtx.code, 1)
       const denseData = JSON.parse(denseCtx.out)
       assert.ok(denseData.totalWords < 50)
@@ -537,7 +540,7 @@ describe('docs-context (doc-stewardship)', () => {
         version: 1,
         owners: [{ id: 'spec', paths: ['src/**'], docs: ['docs/spec.md#real---flag-section'] }],
       }))
-      const skipTpl = runSteward('docs-context.mjs', ['--context', 'skills/demo/templates/agent-note.md', '--json'], dir)
+      const skipTpl = run('docs-context.mjs', ['--context', 'skills/demo/templates/agent-note.md', '--json'], dir)
       assert.equal(skipTpl.code, 0, skipTpl.err)
       assert.ok(!JSON.parse(skipTpl.out).readList.some(item => item.path === 'skills/demo/templates/AGENTS.md'))
 
@@ -545,7 +548,7 @@ describe('docs-context (doc-stewardship)', () => {
       commitAll(dir, 'seed')
       write(dir, 'src/mod.ts', 'export const ok = false\n')
       write(dir, 'docs/spec.md', readFileSync(join(dir, 'docs/spec.md'), 'utf8').replace('unrelated body', 'unrelated body updated'))
-      const outsideDiff = runSteward('docs-context.mjs', ['--base', 'HEAD', '--json'], dir)
+      const outsideDiff = run('docs-context.mjs', ['--base', 'HEAD', '--json'], dir)
       assert.equal(outsideDiff.code, 0, outsideDiff.err)
       const outsideCandidate = JSON.parse(outsideDiff.out).affectedOwners[0].reviewCandidates[0]
       assert.equal(outsideCandidate.fileTouched, true)
@@ -553,7 +556,7 @@ describe('docs-context (doc-stewardship)', () => {
       assert.equal(outsideCandidate.touched, false)
 
       write(dir, 'docs/spec.md', readFileSync(join(dir, 'docs/spec.md'), 'utf8').replace('owned section body', 'owned section body updated'))
-      const insideDiff = runSteward('docs-context.mjs', ['--base', 'HEAD', '--json'], dir)
+      const insideDiff = run('docs-context.mjs', ['--base', 'HEAD', '--json'], dir)
       assert.equal(insideDiff.code, 0, insideDiff.err)
       const insideCandidate = JSON.parse(insideDiff.out).affectedOwners[0].reviewCandidates[0]
       assert.equal(insideCandidate.fileTouched, true)
@@ -580,8 +583,8 @@ describe('docs-context (doc-stewardship)', () => {
         version: 1,
         owners: [{ id: 'a', paths: ['src/a.ts'], docs: ['doc.md#build'] }],
       }))
-      assert.equal(runSteward('docs-context.mjs', ['--check'], dir).code, 0)
-      const ctx = runSteward('docs-context.mjs', ['--context', 'src/a.ts', '--json'], dir)
+      assert.equal(run('docs-context.mjs', ['--check'], dir).code, 0)
+      const ctx = run('docs-context.mjs', ['--context', 'src/a.ts', '--json'], dir)
       assert.equal(ctx.code, 0, ctx.err)
       const slice = JSON.parse(ctx.out).readList.find(i => i.path === 'doc.md#build')
       assert.equal(slice.startLine, 3)
@@ -590,7 +593,7 @@ describe('docs-context (doc-stewardship)', () => {
         version: 1,
         owners: [{ id: 'a', paths: ['src/a.ts'], docs: ['doc.md#ghost'] }],
       }))
-      assert.equal(runSteward('docs-context.mjs', ['--check'], dir).code, 1)
+      assert.equal(run('docs-context.mjs', ['--check'], dir).code, 1)
     })
 
     it('keeps effectiveWords monotonic as reading sets grow, guards 22981-byte compact JSON, and deduplicates nested sections independently', (t) => {
@@ -621,27 +624,27 @@ describe('docs-context (doc-stewardship)', () => {
           { id: 'full', paths: ['src/full.ts'], docs: ['docs/dense.md'] },
         ],
       }))
-      const soloDense = runSteward('docs-context.mjs', ['--context', 'src/dense.ts', '--json'], dir)
+      const soloDense = run('docs-context.mjs', ['--context', 'src/dense.ts', '--json'], dir)
       assert.equal(soloDense.code, 1)
       const soloData = JSON.parse(soloDense.out)
-      const both = runSteward('docs-context.mjs', ['--context', 'src/dense.ts', 'src/more.ts', '--json'], dir)
+      const both = run('docs-context.mjs', ['--context', 'src/dense.ts', 'src/more.ts', '--json'], dir)
       assert.equal(both.code, 1)
       const bothData = JSON.parse(both.out)
       assert.ok(bothData.effectiveWords >= soloData.effectiveWords, `effectiveWords dropped from ${soloData.effectiveWords} to ${bothData.effectiveWords}`)
       assert.ok(bothData.totalWords >= soloData.totalWords)
       assert.ok(bothData.totalBytes >= soloData.totalBytes)
 
-      const nonAdjacent = runSteward('docs-context.mjs', ['--context', 'src/dense.ts', 'src/tail.ts', '--json'], dir)
+      const nonAdjacent = run('docs-context.mjs', ['--context', 'src/dense.ts', 'src/tail.ts', '--json'], dir)
       assert.equal(nonAdjacent.code, 1)
       const nonAdjacentData = JSON.parse(nonAdjacent.out)
       assert.ok(nonAdjacentData.effectiveWords >= soloData.effectiveWords)
 
-      const fullDoc = runSteward('docs-context.mjs', ['--context', 'src/full.ts', '--json'], dir)
+      const fullDoc = run('docs-context.mjs', ['--context', 'src/full.ts', '--json'], dir)
       assert.equal(fullDoc.code, 1)
       const fullDocData = JSON.parse(fullDoc.out)
       assert.ok(fullDocData.effectiveWords >= nonAdjacentData.effectiveWords)
 
-      const dup = runSteward('docs-context.mjs', ['--context', 'src/dense.ts', 'src/dense.ts', '--json'], dir)
+      const dup = run('docs-context.mjs', ['--context', 'src/dense.ts', 'src/dense.ts', '--json'], dir)
       assert.equal(JSON.parse(dup.out).effectiveWords, soloData.effectiveWords)
 
       write(dir, 'data/big.json', JSON.stringify(Array.from({ length: 800 }, (_, i) => ({ code: 'S' + i, number: i }))))
@@ -651,7 +654,7 @@ describe('docs-context (doc-stewardship)', () => {
         maxContextWords: 200,
         owners: [{ id: 'json', paths: ['src/json.ts'], docs: ['AGENTS.md'], coupled: ['data/big.json'] }],
       }))
-      const jsonCtx = runSteward('docs-context.mjs', ['--context', 'src/json.ts', '--json'], dir)
+      const jsonCtx = run('docs-context.mjs', ['--context', 'src/json.ts', '--json'], dir)
       assert.equal(jsonCtx.code, 1)
       const jsonData = JSON.parse(jsonCtx.out)
       const bigEntry = jsonData.readList.find(i => i.path === 'data/big.json')
@@ -665,7 +668,7 @@ describe('docs-context (doc-stewardship)', () => {
         version: 1,
         owners: [{ id: 'nested', paths: ['src/nested.ts'], docs: ['docs/nested.md#flags', 'docs/nested.md#选项'] }],
       }))
-      const nestedRes = runSteward('docs-context.mjs', ['--context', 'src/nested.ts', '--json'], dir)
+      const nestedRes = run('docs-context.mjs', ['--context', 'src/nested.ts', '--json'], dir)
       assert.equal(nestedRes.code, 0, nestedRes.err)
       const nestedData = JSON.parse(nestedRes.out)
       const flagsItem = nestedData.readList.find(i => i.path === 'docs/nested.md#flags')
@@ -705,8 +708,8 @@ describe('docs-context (doc-stewardship)', () => {
           { id: 'split', paths: ['src/a.ts'], docs: ['docs/short.md'] },
         ],
       }))
-      const splitCtx = JSON.parse(runSteward('docs-context.mjs', ['--context', 'src/a.ts', '--json'], dir).out)
-      const splitBase = runSteward('docs-context.mjs', ['--base', 'HEAD', '--max-context-words', '25', '--json'], dir)
+      const splitCtx = JSON.parse(run('docs-context.mjs', ['--context', 'src/a.ts', '--json'], dir).out)
+      const splitBase = run('docs-context.mjs', ['--base', 'HEAD', '--max-context-words', '25', '--json'], dir)
       assert.equal(splitBase.code, 0, splitBase.err)
       const splitBaseData = JSON.parse(splitBase.out)
       assert.equal(splitBaseData.totalWords, splitCtx.totalWords)
@@ -727,19 +730,19 @@ describe('docs-context (doc-stewardship)', () => {
         version: 1,
         owners: [{ id: 'curr', maxContextWords: 20, paths: ['src/a.ts'], docs: ['docs/long.md'] }],
       }))
-      assert.equal(runSteward('docs-context.mjs', ['--context', 'src/a.ts'], dir).code, 1)
-      const budgetBase = runSteward('docs-context.mjs', ['--base', 'HEAD', '--json'], dir)
+      assert.equal(run('docs-context.mjs', ['--context', 'src/a.ts'], dir).code, 1)
+      const budgetBase = run('docs-context.mjs', ['--base', 'HEAD', '--json'], dir)
       assert.equal(budgetBase.code, 0, budgetBase.err)
       const budgetBaseData = JSON.parse(budgetBase.out)
       assert.equal(budgetBaseData.maxContextWords, 20)
       assert.ok(budgetBaseData.warnings.some(w => /exceeds budget 20/u.test(w)))
-      assert.equal(runSteward('docs-context.mjs', ['--base', 'HEAD', '--max-context-words', '20'], dir).code, 1)
+      assert.equal(run('docs-context.mjs', ['--base', 'HEAD', '--max-context-words', '20'], dir).code, 1)
 
       write(dir, DEFAULT_MANIFEST, JSON.stringify({
         version: 1,
         owners: [{ id: 'curr', paths: ['src/b.ts'], docs: ['docs/short.md'] }],
       }))
-      const unmappedBase = JSON.parse(runSteward('docs-context.mjs', ['--base', 'HEAD', '--json'], dir).out)
+      const unmappedBase = JSON.parse(run('docs-context.mjs', ['--base', 'HEAD', '--json'], dir).out)
       assert.ok(unmappedBase.unmappedPaths.includes('src/a.ts'))
       assert.ok(unmappedBase.declaredContext.some(i => i.path === 'src/AGENTS.md'))
       assert.ok(unmappedBase.historicalCandidates.some(i => i.path === 'docs/long.md'))
@@ -772,14 +775,14 @@ describe('docs-context (doc-stewardship)', () => {
         version: 1,
         owners: [{ id: 'arch', paths: ['src/a.ts'], docs: ['docs/short.md'], read: ['.agents/notes/archived/process/2026-01-01-old.md'] }],
       }))
-      assert.equal(runSteward('docs-context.mjs', ['--check'], dir).code, 1)
-      const archCtx = runSteward('docs-context.mjs', ['--context', 'src/a.ts', '--json'], dir)
+      assert.equal(run('docs-context.mjs', ['--check'], dir).code, 1)
+      const archCtx = run('docs-context.mjs', ['--context', 'src/a.ts', '--json'], dir)
       assert.equal(archCtx.code, 0, archCtx.err)
       const archCtxData = JSON.parse(archCtx.out)
       assert.ok(!archCtxData.readList.some(i => i.path.includes('archived/')))
       assert.ok(archCtxData.warnings.some(w => /archived note/u.test(w)))
 
-      const archBase = runSteward('docs-context.mjs', ['--base', 'HEAD', '--json'], dir)
+      const archBase = run('docs-context.mjs', ['--base', 'HEAD', '--json'], dir)
       assert.equal(archBase.code, 0, archBase.err)
       const archBaseData = JSON.parse(archBase.out)
       assert.ok(!archBaseData.declaredContext.some(i => i.path.includes('archived/')))
@@ -789,13 +792,13 @@ describe('docs-context (doc-stewardship)', () => {
         version: 1,
         owners: [{ id: 'arch', paths: ['src/a.ts'], docs: ['docs/short.md'], read: ['.agents/notes/archived/process/2026-01-01-old.md#missing'] }],
       }))
-      assert.equal(runSteward('docs-context.mjs', ['--context', 'src/a.ts'], dir).code, 1)
+      assert.equal(run('docs-context.mjs', ['--context', 'src/a.ts'], dir).code, 1)
 
       write(dir, DEFAULT_MANIFEST, JSON.stringify({
         version: 1,
         owners: [{ id: 'arch', paths: ['src/a.ts'], docs: ['docs/short.md'], read: ['.agents/notes/archived/process/2026-01-01-missing.md'] }],
       }))
-      assert.equal(runSteward('docs-context.mjs', ['--context', 'src/a.ts'], dir).code, 1)
+      assert.equal(run('docs-context.mjs', ['--context', 'src/a.ts'], dir).code, 1)
     })
   })
 })

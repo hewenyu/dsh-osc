@@ -13,11 +13,29 @@
     {
       "id": "repo-wide-comment-deletion",
       "requirement": "Delete every source comment except directives the toolchain itself parses, across the whole repository, while Markdown stays out of scope.",
-      "command": "node skills/unslop/scripts/verify-diff-hygiene.mjs",
+      "command": "node skills/sustainable-engineering/scripts/verify-diff-hygiene.mjs",
       "expectOutput": "source file(s) clean",
-      "negativeCommand": "dir=$(mktemp -d); printf '%s\\n' '// narration' > \"$dir/a.ts\"; printf '%s\\n' '<!-- prose -->' > \"$dir/b.md\"; node skills/unslop/scripts/verify-diff-hygiene.mjs --root \"$dir\"",
+      "negativeCommand": "dir=$(mktemp -d); printf '%s\\n' '// narration' > \"$dir/a.ts\"; printf '%s\\n' '<!-- prose -->' > \"$dir/b.md\"; node skills/sustainable-engineering/scripts/verify-diff-hygiene.mjs --root \"$dir\"",
       "negativeExpectExit": 1,
       "negativeExpectOutput": "[comment] Delete this comment"
+    },
+    {
+      "id": "one-engineering-skill",
+      "requirement": "Ship one complete skill that installs every reviewed tool and detects missing tools.",
+      "command": "node --test --test-reporter=tap --test-name-pattern=\"installs the complete workflow\" tests/contracts.test.mjs",
+      "expectOutput": "ok 1 - installs the complete workflow",
+      "negativeCommand": "dir=$(mktemp -d); node skills/sustainable-engineering/scripts/sync-governance.mjs --root \"$dir\" --all --check",
+      "negativeExpectExit": 1,
+      "negativeExpectOutput": "verify-review-proof.mjs: target missing"
+    },
+    {
+      "id": "diagnostic-review-proof",
+      "requirement": "Require an exact failure status and specific nonempty diagnostic before reporting reproduction.",
+      "command": "node --test --test-reporter=tap --test-name-pattern=\"rejects setup failures\" tests/verify-review-proof.test.mjs",
+      "expectOutput": "ok 1 - rejects setup failures",
+      "negativeCommand": "dir=$(mktemp -d); printf %s '{\"findings\":[{\"file\":\"README.md\",\"line\":1,\"title\":\"missing command\",\"grade\":\"reproduced\",\"command\":\"./missing-test-tool\",\"expectExit\":1}]}' > \"$dir/claims.json\"; node skills/sustainable-engineering/scripts/verify-review-proof.mjs --verify \"$dir/claims.json\"",
+      "negativeExpectExit": 2,
+      "negativeExpectOutput": "findings[0].expectOutput must identify a nonempty diagnostic"
     }
   ],
   "regressionSuite": [
@@ -72,19 +90,30 @@
       "description": "Re-run recorded blockers independently of the author's task list.",
       "command": "node --test --test-reporter=tap --test-name-pattern=\"carries open and failing retro guards\" tests/verify-acceptance.test.mjs",
       "expectOutput": "ok 1 - carries open and failing retro guards"
-    }
-  ],
-  "coupled": [
+    },
     {
-      "when": [
-        "skills/acceptance-gate/scripts/*.mjs"
-      ],
-      "require": [
-        "tests/verify-acceptance.test.mjs"
-      ],
-      "reason": "Keep implementation and behavior tests together.",
-      "command": "node --test --test-reporter=tap --test-name-pattern=\"reconciles native aliases\" tests/verify-acceptance.test.mjs",
-      "expectOutput": "ok 1 - reconciles native aliases"
+      "id": "full-workflow-context",
+      "round": 1,
+      "command": "node --test --test-reporter=tap --test-name-pattern=\"keeps the full workflow\" tests/contracts.test.mjs",
+      "expectOutput": "ok 1 - keeps the full workflow"
+    },
+    {
+      "id": "go-generator-marker",
+      "round": 1,
+      "command": "node --test --test-reporter=tap --test-name-pattern=\"preserves the Go generated marker\" tests/verify-diff-hygiene.test.mjs",
+      "expectOutput": "ok 1 - preserves the Go generated marker"
+    },
+    {
+      "id": "moved-guards",
+      "round": 1,
+      "command": "node --test --test-reporter=tap --test-name-pattern=\"follows committed tool moves\" tests/verify-acceptance.test.mjs",
+      "expectOutput": "ok 1 - follows committed tool moves"
+    },
+    {
+      "id": "nested-section-costs",
+      "round": 1,
+      "command": "node --test --test-reporter=tap --test-name-pattern=\"keeps section costs exact\" tests/docs-context.test.mjs",
+      "expectOutput": "ok 1 - keeps section costs exact"
     }
   ],
   "blockers": [
@@ -100,9 +129,22 @@
       ],
       "guardCommand": "node --test --test-reporter=tap --test-name-pattern=\"rejects missing tools\" tests/verify-acceptance.test.mjs",
       "guardExpectOutput": "ok 1 - rejects missing tools",
-      "guardNegativeCommand": "dir=$(mktemp -d); printf '%s\\n' '{\"criteria\":[{\"id\":\"invalid\",\"requirement\":\"Reject missing tool\",\"command\":\"node --version\",\"negativeCommand\":\"./missing-test-tool\",\"negativeExpectExit\":1,\"negativeExpectOutput\":\"invalid config\"}]}' > \"$dir/spec.json\"; node skills/acceptance-gate/scripts/verify-acceptance.mjs --root \"$dir\" --preview --spec \"$dir/spec.json\"",
+      "guardNegativeCommand": "dir=$(mktemp -d); printf '%s\\n' '{\"criteria\":[{\"id\":\"invalid\",\"requirement\":\"Reject missing tool\",\"command\":\"node --version\",\"negativeCommand\":\"./missing-test-tool\",\"negativeExpectExit\":1,\"negativeExpectOutput\":\"invalid config\"}]}' > \"$dir/spec.json\"; node skills/sustainable-engineering/scripts/verify-acceptance.mjs --root \"$dir\" --preview --spec \"$dir/spec.json\"",
       "guardNegativeExpectExit": 1,
       "guardNegativeExpectOutput": "negative_execution_failed"
+    }
+  ],
+  "coupled": [
+    {
+      "when": [
+        "skills/sustainable-engineering/scripts/verify-acceptance.mjs"
+      ],
+      "require": [
+        "tests/verify-acceptance.test.mjs"
+      ],
+      "reason": "Keep implementation and behavior tests together.",
+      "command": "node --test --test-reporter=tap --test-name-pattern=\"reconciles native aliases\" tests/verify-acceptance.test.mjs",
+      "expectOutput": "ok 1 - reconciles native aliases"
     }
   ]
 }

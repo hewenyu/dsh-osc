@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, readFileSync, symlinkSync, unlinkSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { describe, it } from 'node:test'
-import { commitAll, git, REPO, runAcceptance, sandbox, write } from './helpers.mjs'
+import { commitAll, git, REPO, run, sandbox, write } from './helpers.mjs'
 
 const ids = n => Array.from({ length: n }, (_, i) => 's' + (i + 1))
 const inventoryFor = n => ({
@@ -19,42 +19,42 @@ const guardForFile = {
   guardNegativeExpectExit: 3, guardNegativeExpectOutput: 'export not found',
 }
 
-describe('verify-acceptance (acceptance-gate)', () => {
+describe('verify-acceptance', () => {
   it('saves and checks worktree snapshots and rejects paths inside --root or symlink aliases with exit 2', (t) => {
     const repo = sandbox(t)
     const outside = sandbox(t)
     const snap = join(outside, 'snap.json')
     write(repo, 'src/app.js', 'export const ok = true\n')
 
-    assert.equal(runAcceptance('verify-acceptance.mjs', ['--snapshot', join(repo, 'snap.json')], repo).code, 2)
+    assert.equal(run('verify-acceptance.mjs', ['--snapshot', join(repo, 'snap.json')], repo).code, 2)
     const aliasDir = join(outside, 'repo-alias')
     symlinkSync(repo, aliasDir)
-    assert.equal(runAcceptance('verify-acceptance.mjs', ['--snapshot', join(aliasDir, 'snap.json')], repo).code, 2)
+    assert.equal(run('verify-acceptance.mjs', ['--snapshot', join(aliasDir, 'snap.json')], repo).code, 2)
     const dangling = join(outside, 'dangling.json')
     symlinkSync(join(repo, 'pwn.json'), dangling)
-    assert.equal(runAcceptance('verify-acceptance.mjs', ['--snapshot', dangling], repo).code, 2)
-    assert.equal(runAcceptance('verify-acceptance.mjs', ['--verify-clean', dangling], repo).code, 2)
+    assert.equal(run('verify-acceptance.mjs', ['--snapshot', dangling], repo).code, 2)
+    assert.equal(run('verify-acceptance.mjs', ['--verify-clean', dangling], repo).code, 2)
     const minSpec = join(outside, 'min.json')
     write(outside, 'min.json', JSON.stringify({ criteria: [{ id: 'c', requirement: 'r', command: 'node -e "0"' }] }))
-    assert.equal(runAcceptance('verify-acceptance.mjs', ['--preview', '--spec', minSpec, '--out', dangling], repo).code, 2)
-    assert.equal(runAcceptance('verify-acceptance.mjs', ['--preview', '--spec', minSpec, '--check-snapshot', join(repo, 'snap.json')], repo).code, 2)
+    assert.equal(run('verify-acceptance.mjs', ['--preview', '--spec', minSpec, '--out', dangling], repo).code, 2)
+    assert.equal(run('verify-acceptance.mjs', ['--preview', '--spec', minSpec, '--check-snapshot', join(repo, 'snap.json')], repo).code, 2)
     mkdirSync(join(outside, 'deep/sub'), { recursive: true })
     mkdirSync(join(outside, 'other'))
     symlinkSync(join(outside, 'other'), join(outside, 'deep/sub/dir-link'))
     symlinkSync(relative(join(outside, 'other'), join(repo, 'pwn.json')), join(outside, 'other/rel-dangling.json'))
     const relDangling = join(outside, 'deep/sub/dir-link/rel-dangling.json')
-    assert.equal(runAcceptance('verify-acceptance.mjs', ['--snapshot', relDangling], repo).code, 2)
-    assert.equal(runAcceptance('verify-acceptance.mjs', ['--preview', '--spec', minSpec, '--out', relDangling], repo).code, 2)
+    assert.equal(run('verify-acceptance.mjs', ['--snapshot', relDangling], repo).code, 2)
+    assert.equal(run('verify-acceptance.mjs', ['--preview', '--spec', minSpec, '--out', relDangling], repo).code, 2)
     const loop = join(outside, 'loop')
     symlinkSync(loop, loop)
-    assert.equal(runAcceptance('verify-acceptance.mjs', ['--snapshot', join(loop, 'sub/snap.json')], repo).code, 2)
+    assert.equal(run('verify-acceptance.mjs', ['--snapshot', join(loop, 'sub/snap.json')], repo).code, 2)
     assert.equal(existsSync(join(repo, 'pwn.json')), false)
 
-    assert.equal(runAcceptance('verify-acceptance.mjs', ['--snapshot', snap], repo).code, 0)
-    assert.equal(runAcceptance('verify-acceptance.mjs', ['--verify-clean', snap], repo).code, 0)
+    assert.equal(run('verify-acceptance.mjs', ['--snapshot', snap], repo).code, 0)
+    assert.equal(run('verify-acceptance.mjs', ['--verify-clean', snap], repo).code, 0)
 
     write(repo, 'src/stray.tmp', 'junk\n')
-    const drift = runAcceptance('verify-acceptance.mjs', ['--verify-clean', snap], repo)
+    const drift = run('verify-acceptance.mjs', ['--verify-clean', snap], repo)
     assert.equal(drift.code, 1)
     assert.match(drift.err, /added: src\/stray\.tmp/u)
   })
@@ -71,7 +71,7 @@ describe('verify-acceptance (acceptance-gate)', () => {
     write(repo, 'docs/cli.md', '# CLI updated\n')
 
     const snap = join(outside, 'pre.json')
-    assert.equal(runAcceptance('verify-acceptance.mjs', ['--snapshot', snap], repo).code, 0)
+    assert.equal(run('verify-acceptance.mjs', ['--snapshot', snap], repo).code, 0)
 
     const specPath = join(outside, 'acceptance.json')
     const outPath = join(outside, 'report.json')
@@ -102,13 +102,13 @@ describe('verify-acceptance (acceptance-gate)', () => {
     }
     write(outside, 'acceptance.json', JSON.stringify(baseSpec))
 
-    const passPending = runAcceptance('verify-acceptance.mjs', ['--preview', '--spec', specPath, '--base', 'HEAD', '--check-snapshot', snap, '--require-negative-controls', '--out', outPath, '--json'], repo)
+    const passPending = run('verify-acceptance.mjs', ['--preview', '--spec', specPath, '--base', 'HEAD', '--check-snapshot', snap, '--require-negative-controls', '--out', outPath, '--json'], repo)
     assert.equal(passPending.code, 0, passPending.err)
     const parsed = JSON.parse(passPending.out)
     assert.equal(parsed.ok, true)
     assert.equal(parsed.pendingManualGates.length, 1)
 
-    const blockedSignoff = runAcceptance('verify-acceptance.mjs', ['--preview', '--spec', specPath, '--base', 'HEAD', '--require-signoff'], repo)
+    const blockedSignoff = run('verify-acceptance.mjs', ['--preview', '--spec', specPath, '--base', 'HEAD', '--require-signoff'], repo)
     assert.equal(blockedSignoff.code, 1)
     assert.match(blockedSignoff.err, /unsigned_manual_gate/u)
 
@@ -120,7 +120,7 @@ describe('verify-acceptance (acceptance-gate)', () => {
       ],
     }
     write(outside, 'acceptance-signed.json', JSON.stringify(signedSpec))
-    assert.equal(runAcceptance('verify-acceptance.mjs', ['--preview', '--spec', join(outside, 'acceptance-signed.json'), '--base', 'HEAD', '--require-signoff'], repo).code, 0)
+    assert.equal(run('verify-acceptance.mjs', ['--preview', '--spec', join(outside, 'acceptance-signed.json'), '--base', 'HEAD', '--require-signoff'], repo).code, 0)
   })
 
   it('catches pipe-masked failures, tautological negativeCommand, missed coupled files, regression failures, and worktree mutations', (t) => {
@@ -137,7 +137,7 @@ describe('verify-acceptance (acceptance-gate)', () => {
       write(outside, 'piped.json', JSON.stringify({
         criteria: [{ id: 'pipe', requirement: 'pipefail catches left-hand failure', command: 'false | cat' }],
       }))
-      const pipeRes = runAcceptance('verify-acceptance.mjs', ['--preview', '--spec', piped], repo)
+      const pipeRes = run('verify-acceptance.mjs', ['--preview', '--spec', piped], repo)
       assert.equal(pipeRes.code, 1)
       assert.match(pipeRes.err, /expected exit 0, got 1/u)
     }
@@ -146,7 +146,7 @@ describe('verify-acceptance (acceptance-gate)', () => {
     write(outside, 'taut.json', JSON.stringify({
       criteria: [{ id: 'bad-neg', requirement: 'negative must fail', command: 'node -e "process.exit(0)"', negativeCommand: 'node -e "process.exit(0)"' }],
     }))
-    const tautRes = runAcceptance('verify-acceptance.mjs', ['--preview', '--spec', taut], repo)
+    const tautRes = run('verify-acceptance.mjs', ['--preview', '--spec', taut], repo)
     assert.equal(tautRes.code, 1)
     assert.match(tautRes.err, /tautological_guard/u)
 
@@ -154,14 +154,14 @@ describe('verify-acceptance (acceptance-gate)', () => {
     write(outside, 'no-neg.json', JSON.stringify({
       criteria: [{ id: 'missing-neg', requirement: 'requires negative', command: 'node -e "process.exit(0)"' }],
     }))
-    assert.equal(runAcceptance('verify-acceptance.mjs', ['--preview', '--spec', noNeg, '--require-negative-controls'], repo).code, 1)
+    assert.equal(run('verify-acceptance.mjs', ['--preview', '--spec', noNeg, '--require-negative-controls'], repo).code, 1)
 
     const coupled = join(outside, 'coupled.json')
     write(outside, 'coupled.json', JSON.stringify({
       criteria: [{ id: 'c1', requirement: 'ok', command: 'node -e "process.exit(0)"' }],
       coupled: [{ when: ['src/**/*.mjs'], require: ['docs/a.md'] }],
     }))
-    const coupledFail = runAcceptance('verify-acceptance.mjs', ['--preview', '--spec', coupled, '--base', 'HEAD'], repo)
+    const coupledFail = run('verify-acceptance.mjs', ['--preview', '--spec', coupled, '--base', 'HEAD'], repo)
     assert.equal(coupledFail.code, 1)
     assert.match(coupledFail.err, /missing_coupled_change/u)
 
@@ -170,7 +170,7 @@ describe('verify-acceptance (acceptance-gate)', () => {
       criteria: [{ id: 'c1', requirement: 'ok', command: 'node -e "process.exit(0)"' }],
       regressionSuite: [{ id: 'r1', round: 2, command: 'node -e "process.exit(1)"' }],
     }))
-    const regFail = runAcceptance('verify-acceptance.mjs', ['--preview', '--spec', reg], repo)
+    const regFail = run('verify-acceptance.mjs', ['--preview', '--spec', reg], repo)
     assert.equal(regFail.code, 1)
     assert.match(regFail.err, /regression_failed/u)
 
@@ -178,7 +178,7 @@ describe('verify-acceptance (acceptance-gate)', () => {
     write(outside, 'mut.json', JSON.stringify({
       criteria: [{ id: 'm1', requirement: 'must not mutate', command: `node -e "import('node:fs').then(fs => fs.writeFileSync('dirty.tmp', 'x'))"` }],
     }))
-    const mutFail = runAcceptance('verify-acceptance.mjs', ['--preview', '--spec', mut], repo)
+    const mutFail = run('verify-acceptance.mjs', ['--preview', '--spec', mut], repo)
     assert.equal(mutFail.code, 1)
     assert.match(mutFail.err, /worktree mutated during execution/u)
   })
@@ -227,11 +227,11 @@ describe('verify-acceptance (acceptance-gate)', () => {
         },
       ],
     }))
-    assert.equal(runAcceptance('verify-acceptance.mjs', ['--preview', '--inventory', inventory, '--retro', validRetro], repo).code, 0)
+    assert.equal(run('verify-acceptance.mjs', ['--preview', '--inventory', inventory, '--retro', validRetro], repo).code, 0)
 
     const partial = join(outside, 'retro-partial.json')
     write(outside, 'retro-partial.json', JSON.stringify({ ...reviewFor(8), sessionsTotal: 10, sessionsReviewed: 8, blockers: [] }))
-    const partialRes = runAcceptance('verify-acceptance.mjs', ['--preview', '--inventory', inventory, '--retro', partial], repo)
+    const partialRes = run('verify-acceptance.mjs', ['--preview', '--inventory', inventory, '--retro', partial], repo)
     assert.equal(partialRes.code, 1)
     assert.match(partialRes.err, /incomplete_session_coverage/u)
 
@@ -243,7 +243,7 @@ describe('verify-acceptance (acceptance-gate)', () => {
       sessionsReviewed: 5,
       blockers: [{ id: 'u1', category: 'fix_induced_regression', severity: 'P1', occurrences: 2, reworkRounds: 4, rootCause: 'whack-a-mole', evidence: ['PR #7'] }],
     }))
-    const unclosedRes = runAcceptance('verify-acceptance.mjs', ['--preview', '--inventory', inventory, '--retro', unclosed], repo)
+    const unclosedRes = run('verify-acceptance.mjs', ['--preview', '--inventory', inventory, '--retro', unclosed], repo)
     assert.equal(unclosedRes.code, 1)
     assert.match(unclosedRes.err, /unclosed_blocker/u)
 
@@ -254,7 +254,7 @@ describe('verify-acceptance (acceptance-gate)', () => {
       sessionsReviewed: 5,
       blockers: [{ id: 'g1', category: 'env_os_ci_asymmetry', severity: 'P0', occurrences: 1, reworkRounds: 1, rootCause: 'broken check', evidence: ['PR #8'], ...guardForFile, guardNegativeCommand: guardForFile.guardCommand }],
     }))
-    const badGuardRes = runAcceptance('verify-acceptance.mjs', ['--preview', '--inventory', inventory, '--retro', badGuard], repo)
+    const badGuardRes = run('verify-acceptance.mjs', ['--preview', '--inventory', inventory, '--retro', badGuard], repo)
     assert.equal(badGuardRes.code, 1)
     assert.match(badGuardRes.err, /tautological_guard/u)
   })
@@ -266,9 +266,9 @@ describe('verify-acceptance (acceptance-gate)', () => {
     const validSpec = join(outside, 'spec.json')
     write(outside, 'spec.json', JSON.stringify({ criteria: [{ id: 'a', requirement: 'r', command: 'node -e "0"' }] }))
 
-    assert.equal(runAcceptance('verify-acceptance.mjs', [], repo).code, 2)
-    assert.equal(runAcceptance('verify-acceptance.mjs', ['--preview', '--spec', validSpec, '--out', join(repo, 'out.json')], repo).code, 2)
-    assert.equal(runAcceptance('verify-acceptance.mjs', ['--retro', validSpec, '--base', 'HEAD'], repo).code, 2)
+    assert.equal(run('verify-acceptance.mjs', [], repo).code, 2)
+    assert.equal(run('verify-acceptance.mjs', ['--preview', '--spec', validSpec, '--out', join(repo, 'out.json')], repo).code, 2)
+    assert.equal(run('verify-acceptance.mjs', ['--retro', validSpec, '--base', 'HEAD'], repo).code, 2)
 
     const badSchema = join(outside, 'bad.json')
     for (const payload of [
@@ -282,7 +282,7 @@ describe('verify-acceptance (acceptance-gate)', () => {
       write(outside, 'bad.json', JSON.stringify(payload))
       const flag = 'scope' in payload ? '--retro' : '--spec'
       const extra = flag === '--retro' ? ['--inventory', validSpec] : []
-      assert.equal(runAcceptance('verify-acceptance.mjs', [flag, badSchema, ...extra], repo).code, 2)
+      assert.equal(run('verify-acceptance.mjs', [flag, badSchema, ...extra], repo).code, 2)
     }
   })
 
@@ -299,7 +299,7 @@ describe('verify-acceptance (acceptance-gate)', () => {
       criteria: [{ id: 'long-ok', requirement: 'match beyond 4000 chars', command: `node -e "console.log('x'.repeat(5000) + 'READY')"`, expectOutput: 'READY' }],
       regressionSuite: [{ id: 'long-bad', command: `node -e "console.log('x'.repeat(5000) + 'FORBIDDEN')"`, notOutput: 'FORBIDDEN' }],
     }))
-    const longRes = runAcceptance('verify-acceptance.mjs', ['--preview', '--spec', longOut], repo)
+    const longRes = run('verify-acceptance.mjs', ['--preview', '--spec', longOut], repo)
     assert.equal(longRes.code, 1)
     assert.match(longRes.err, /1\/1 executed criterion\/criteria and 0\/1 regression/u)
     assert.match(longRes.err, /FORBIDDEN/u)
@@ -310,7 +310,7 @@ describe('verify-acceptance (acceptance-gate)', () => {
     write(outside, 'sym.json', JSON.stringify({
       criteria: [{ id: 'sym', requirement: 'must catch stray symlink', command: `node -e "import('node:fs').then(fs => fs.symlinkSync('a.txt', 'link.txt'))"` }],
     }))
-    const symRes = runAcceptance('verify-acceptance.mjs', ['--preview', '--spec', symSpec], nonGit)
+    const symRes = run('verify-acceptance.mjs', ['--preview', '--spec', symSpec], nonGit)
     assert.equal(symRes.code, 1)
     assert.match(symRes.err, /added: link\.txt/u)
 
@@ -320,13 +320,13 @@ describe('verify-acceptance (acceptance-gate)', () => {
     write(outside, 'dirty.json', JSON.stringify({
       criteria: [{ id: 'no-run', requirement: 'fail fast on dirty repo', command: `node -e "require('node:fs').writeFileSync(process.argv[1], 'ran')" ${JSON.stringify(marker)}` }],
     }))
-    const dirtyRes = runAcceptance('verify-acceptance.mjs', ['--preview', '--spec', dirtySpec, '--require-clean'], repo)
+    const dirtyRes = run('verify-acceptance.mjs', ['--preview', '--spec', dirtySpec, '--require-clean'], repo)
     assert.equal(dirtyRes.code, 1)
     assert.match(dirtyRes.err, /dirty_pre_state|not clean before execution/u)
     assert.equal(existsSync(marker), false)
 
     git(repo, 'clean', '-fd', '-q')
-    assert.equal(runAcceptance('verify-acceptance.mjs', ['--preview', '--spec', dirtySpec, '--require-clean'], repo).code, 0)
+    assert.equal(run('verify-acceptance.mjs', ['--preview', '--spec', dirtySpec, '--require-clean'], repo).code, 0)
     assert.equal(existsSync(marker), true)
     git(repo, 'mv', 'packages/sub/src/a.mjs', 'packages/sub/src/moved.mjs')
     const renameSpec = join(outside, 'rename.json')
@@ -334,15 +334,15 @@ describe('verify-acceptance (acceptance-gate)', () => {
       criteria: [{ id: 'ok', requirement: 'ok', command: 'node -e "0"' }],
       coupled: [{ when: ['src/a.mjs'], require: ['docs/a.md'], command: 'cat docs/a.md', expectOutput: 'A updated' }],
     }))
-    const renameFail = runAcceptance('verify-acceptance.mjs', ['--preview', '--spec', renameSpec, '--base', 'HEAD'], join(repo, 'packages/sub'))
+    const renameFail = run('verify-acceptance.mjs', ['--preview', '--spec', renameSpec, '--base', 'HEAD'], join(repo, 'packages/sub'))
     assert.equal(renameFail.code, 1)
     assert.match(renameFail.err, /missing_coupled_change/u)
 
     write(repo, 'packages/sub/docs/a.md', '# A updated\n')
-    assert.equal(runAcceptance('verify-acceptance.mjs', ['--preview', '--spec', renameSpec, '--base', 'HEAD'], join(repo, 'packages/sub')).code, 0)
+    assert.equal(run('verify-acceptance.mjs', ['--preview', '--spec', renameSpec, '--base', 'HEAD'], join(repo, 'packages/sub')).code, 0)
 
     git(repo, 'rm', '-f', '-q', 'packages/sub/docs/a.md')
-    const deleteFail = runAcceptance('verify-acceptance.mjs', ['--preview', '--spec', renameSpec, '--base', 'HEAD'], join(repo, 'packages/sub'))
+    const deleteFail = run('verify-acceptance.mjs', ['--preview', '--spec', renameSpec, '--base', 'HEAD'], join(repo, 'packages/sub'))
     assert.equal(deleteFail.code, 1)
     assert.match(deleteFail.err, /missing_coupled_change/u)
 
@@ -354,7 +354,7 @@ describe('verify-acceptance (acceptance-gate)', () => {
       ],
       coupled: [{ when: ['src/**'], require: ['docs/a.md'] }],
     }))
-    const manualRes = runAcceptance('verify-acceptance.mjs', ['--preview', '--spec', manualSpec], repo)
+    const manualRes = run('verify-acceptance.mjs', ['--preview', '--spec', manualSpec], repo)
     assert.equal(manualRes.code, 1)
     assert.match(manualRes.err, /0\/1 executed criterion\/criteria.*manual gates: 0 signed, 1 pending/u)
     assert.match(manualRes.err, /verify-acceptance pending \[pending-ui\] \(inspector=alice\): needs screenshot/u)
@@ -363,7 +363,7 @@ describe('verify-acceptance (acceptance-gate)', () => {
 })
 
 const ledger = '.github/acceptance.json'
-const invoke = (dir, ...args) => runAcceptance('verify-acceptance.mjs', [...args, '--json'], dir)
+const invoke = (dir, ...args) => run('verify-acceptance.mjs', [...args, '--json'], dir)
 function expectReport(dir, code, ...args) {
   const result = invoke(dir, ...args)
   assert.equal(result.code, code, result.err || result.out)
@@ -398,6 +398,35 @@ function setup(t) {
 }
 
 describe('durable acceptance', () => {
+  it('follows committed tool moves without accepting altered diagnostics or dropped triggers', t => {
+    const { repo, criterion } = setup(t)
+    const original = 'old/cli.mjs'
+    const destination = 'current/cli.mjs'
+    write(repo, original, readFileSync(join(repo, 'cli.mjs')))
+    unlinkSync(join(repo, 'cli.mjs'))
+    const ledger = (file, trigger) => ({
+      version: 1, regressionSuite: [], blockers: [],
+      criteria: [{ ...criterion, command: `node ${file} ok`, negativeCommand: `node ${file} bad` }],
+      coupled: [{ when: [trigger], require: ['README.md'], command: 'cat README.md', expectOutput: 'new path' }],
+    })
+    const save = data => write(repo, '.github/acceptance.json', JSON.stringify(data))
+    save(ledger(original, 'old/*.mjs'))
+    commitAll(repo, 'adopt tool')
+    const release = ['--project', '--base', git(repo, 'rev-parse', 'HEAD').trim()]
+    write(repo, 'README.md', 'new path')
+    git(repo, 'mv', 'old', 'current')
+    const updated = ledger(destination, destination)
+    save(updated)
+    commitAll(repo, 'relocate tool')
+    assert.equal(expectReport(repo, 0, ...release).ready, true)
+    for (const edit of [data => { data.criteria[0].negativeExpectOutput = 'config' }, data => { data.coupled = [] }]) {
+      const changed = structuredClone(updated)
+      edit(changed)
+      save(changed)
+      assert.equal(expectReport(repo, 1, ...release).failures[0].reason, 'frozen_rule_changed')
+    }
+  })
+
   it('rejects missing tools, modules, empty proofs and unrelated failures even in preview', t => {
     const { repo, criterion, json, review, blocker } = setup(t)
     for (const [negativeCommand, reason] of [

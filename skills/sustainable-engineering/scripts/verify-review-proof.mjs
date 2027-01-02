@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// adversarial-review v1.2.1
+// sustainable-engineering v2.0.0
 
 import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { parseArgs } from 'node:util'
 
-const VERSION = '1.2.1'
+const VERSION = '2.0.0'
 const VALID_GRADES = new Set(['reproduced', 'verified', 'static lead'])
 const HELP = `Usage: node verify-review-proof.mjs [--root <dir>] [--timeout-ms <n>] [--json]
          (--snapshot <out-file> | --verify-clean <snapshot-file> | --verify <claims.json>)
@@ -236,11 +236,14 @@ function diffStates(before, after) {
   return { added, removed, modified, statusChanged, clean: added.length === 0 && removed.length === 0 && modified.length === 0 && !statusChanged }
 }
 
-function validateExpectExit(value, where) {
-  if (value === undefined) return
-  if (value === 'nonzero') return
-  if (!Number.isSafeInteger(value) || value < 0) {
-    throw new UsageError(`${where}.expectExit must be a non-negative integer or "nonzero"`)
+function validateProof(proof, where) {
+  const minimum = proof.grade === 'reproduced' ? 1 : 0
+  const expected = proof.expectExit ?? (minimum === 0 ? 0 : undefined)
+  if (!Number.isSafeInteger(expected) || expected < minimum || expected > 125) {
+    throw new UsageError(`${where}.expectExit must be an integer from ${minimum} to 125`)
+  }
+  if (typeof proof.expectOutput !== 'string' || !proof.expectOutput.trim() || matchesOutput('', proof.expectOutput)) {
+    throw new UsageError(`${where}.expectOutput must identify a nonempty diagnostic or result`)
   }
 }
 
@@ -264,10 +267,7 @@ function validateClaims(raw) {
     if (sf.command !== undefined && (typeof sf.command !== 'string' || sf.command.trim() === '')) {
       throw new UsageError('claims.safetyFact.command must be a non-empty string')
     }
-    validateExpectExit(sf.expectExit, 'claims.safetyFact')
-    if (sf.expectOutput !== undefined && typeof sf.expectOutput !== 'string') {
-      throw new UsageError('claims.safetyFact.expectOutput must be a string')
-    }
+    if (sf.command) validateProof(sf, 'claims.safetyFact')
   }
   const findings = raw.findings ?? []
   if (!Array.isArray(findings)) throw new UsageError('claims.findings must be an array')
@@ -280,10 +280,6 @@ function validateClaims(raw) {
       throw new UsageError(`${where}.file must be a relative forward-slash path inside --root`)
     }
     if (!Number.isSafeInteger(item.line) || item.line < 1) throw new UsageError(`${where}.line must be a positive integer`)
-    validateExpectExit(item.expectExit, where)
-    if (item.expectOutput !== undefined && typeof item.expectOutput !== 'string') {
-      throw new UsageError(`${where}.expectOutput must be a string`)
-    }
     if (item.grade === 'static lead') {
       if (item.command !== undefined) throw new UsageError(`${where}: "static lead" findings must not include "command"`)
       if (typeof item.blockedBy !== 'string' || item.blockedBy.trim() === '') {
@@ -291,13 +287,12 @@ function validateClaims(raw) {
       }
     } else if (typeof item.command !== 'string' || item.command.trim() === '') {
       throw new UsageError(`${where}: "${item.grade}" findings require a non-empty "command"`)
-    }
+    } else validateProof(item, where)
   }
   return { intent: raw.intent ?? null, safetyFact: raw.safetyFact ?? null, findings }
 }
 
 function matchesOutput(output, expectOutput) {
-  if (expectOutput === undefined) return true
   const regexShape = /^\/(.+)\/([dgimsuvy]*)$/u.exec(expectOutput)
   if (regexShape) {
     try {
@@ -309,16 +304,11 @@ function matchesOutput(output, expectOutput) {
   return output.includes(expectOutput)
 }
 
-function exitMatches(status, expected) {
-  if (expected === 'nonzero') return status !== 0 && status !== null
-  return status === expected
-}
-
 function runProbe(root, command, timeoutMs) {
   const probeTmp = mkdtempSync(join(tmpdir(), 'adversarial-review-probe-'))
   try {
-    const shell = process.platform === 'win32' ? 'cmd.exe' : '/bin/sh'
-    const args = process.platform === 'win32' ? ['/d', '/s', '/c', command] : ['-c', command]
+    const shell = process.platform === 'win32' ? 'cmd.exe' : '/bin/bash'
+    const args = process.platform === 'win32' ? ['/d', '/s', '/c', command] : ['-e', '-o', 'pipefail', '-c', command]
     const result = spawnSync(shell, args, {
       cwd: root,
       encoding: 'utf8',
@@ -369,7 +359,7 @@ function main() {
     return 0
   }
   if (options.version) {
-    console.log(`verify-review-proof (adversarial-review) ${VERSION}`)
+    console.log(`verify-review-proof (sustainable-engineering) ${VERSION}`)
     return 0
   }
   const root = resolve(options.root)
@@ -418,7 +408,7 @@ function main() {
     if (sf.command) {
       const res = runProbe(root, sf.command, options.timeoutMs)
       const expected = sf.expectExit ?? 0
-      const ok = !res.timedOut && !res.error && exitMatches(res.exitCode, expected) && matchesOutput(res.output, sf.expectOutput)
+      const ok = !res.timedOut && !res.error && res.exitCode === expected && matchesOutput(res.output, sf.expectOutput)
       if (!ok) safetyFailed = true
       safetyResult = { claim: sf.claim, proofStep: sf.proofStep, command: sf.command, expectedExit: expected, actualExit: res.exitCode, timedOut: res.timedOut, ok, outputExcerpt: res.output.trim().slice(0, 400) }
     } else {
@@ -442,8 +432,8 @@ function main() {
       continue
     }
     const res = runProbe(root, item.command, options.timeoutMs)
-    const expected = item.expectExit ?? (item.grade === 'reproduced' ? 'nonzero' : 0)
-    const exitOk = !res.timedOut && !res.error && exitMatches(res.exitCode, expected)
+    const expected = item.expectExit ?? 0
+    const exitOk = !res.timedOut && !res.error && res.exitCode === expected
     const outOk = exitOk && matchesOutput(res.output, item.expectOutput)
     if (outOk) {
       verified.push({ title: item.title, grade: item.grade, file: item.file, line: item.line, command: item.command, exitCode: res.exitCode, outputExcerpt: res.output.trim().slice(0, 400) })

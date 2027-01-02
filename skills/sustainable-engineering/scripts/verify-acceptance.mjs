@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// acceptance-gate v1.0.0
+// sustainable-engineering v2.0.0
 
 import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { isDeepStrictEqual, parseArgs } from 'node:util'
 
-const VERSION = '1.0.0'
+const VERSION = '2.0.0'
 const PROJECT = '.github/acceptance.json'
 const VALID_SEVERITIES = new Set(['P0', 'P1', 'P2'])
 const VALID_CATEGORIES = new Set([
@@ -758,6 +758,35 @@ function preserves(key, prior, next) {
     && Object.entries(frozen).every(([field, value]) => isDeepStrictEqual(value, next[field]))
 }
 
+function relocateTools(root, ref, prior) {
+  const moves = new Map()
+  const changes = git(root, ['diff', '--find-renames=85%', '--diff-filter=R', '--name-status', '-z', ref, 'HEAD']).split('\0')
+  for (let index = 0; index < changes.length - 1; index += 3) {
+    const from = changes[index + 1]
+    const to = changes[index + 2]
+    if (from.split('/').at(-1) !== to.split('/').at(-1) || !/^[\w./-]+$/u.test(to)) continue
+    moves.set(from, to)
+  }
+  if (!moves.size) return prior
+  for (const rule of [...prior.criteria, ...prior.regressionSuite, ...prior.blockers, ...prior.coupled]) {
+    for (const key of ['command', 'negativeCommand', 'guardCommand', 'guardNegativeCommand']) {
+      if (typeof rule[key] !== 'string') continue
+      rule[key] = rule[key].replace(/\bnode ([\w./-]+)(?=\s|$)/gu, (match, file) => moves.has(file) ? `node ${moves.get(file)}` : match)
+    }
+  }
+  for (const rule of prior.coupled) {
+    rule.when = rule.when.flatMap(pattern => {
+      if (moves.has(pattern)) return [moves.get(pattern)]
+      const directory = /^([\w./-]+\/)\*\.\w+$/u.exec(pattern)?.[1]
+      if (!directory || git(root, ['ls-tree', 'HEAD', '--', directory])) return [pattern]
+      const matches = compileGlob(pattern)
+      const paths = git(root, ['ls-tree', '-r', '--name-only', '-z', ref, '--', directory]).split('\0').filter(file => matches.test(file))
+      return paths.length && paths.every(file => moves.has(file)) ? paths.map(file => moves.get(file)) : [pattern]
+    })
+  }
+  return prior
+}
+
 function compareRules(prior, current, origin, failures) {
   for (const key of ['criteria', 'regressionSuite', 'blockers']) {
     const byId = new Map(current[key].map(item => [item.id, item]))
@@ -809,7 +838,9 @@ function loadProject(root, base, inGit, failures, requireCommitted) {
         throw new UsageError(`cannot read ${PROJECT} at ${ref}`)
       }
       validateProject(prior)
-      compareRules(prior, current, ref, failures)
+      const conflicts = []
+      compareRules(prior, current, ref, conflicts)
+      if (conflicts.length) compareRules(relocateTools(root, ref, prior), current, ref, failures)
       if (!stat) failures.push({ id: PROJECT, reason: 'missing_project', detail: `deleted since ${ref}` })
     }
   }
@@ -1007,7 +1038,7 @@ function main() {
     return 0
   }
   if (options.version) {
-    console.log(`verify-acceptance (acceptance-gate) ${VERSION}`)
+    console.log(`verify-acceptance (sustainable-engineering) ${VERSION}`)
     return 0
   }
   const root = canonicalizePath(options.root)

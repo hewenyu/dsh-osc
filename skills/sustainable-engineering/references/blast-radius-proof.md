@@ -1,6 +1,6 @@
 # Blast-radius proof: beyond grep and the 5-step ladder
 
-How to run Mode 2 of `adversarial-review` on changes whose risk lives outside the immediate diff.
+How to test a change whose risk lies outside the immediate diff.
 
 ## Listing callers is not blast-radius analysis
 

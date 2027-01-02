@@ -1,12 +1,12 @@
 #!/usr/bin/env node
-// doc-stewardship v1.3.0
+// sustainable-engineering v2.0.0
 
 import { execFileSync } from 'node:child_process'
 import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { parseArgs } from 'node:util'
 
-const VERSION = '1.3.0'
+const VERSION = '2.0.0'
 const DEFAULT_MANIFEST = 'scripts/governance/docs-ownership.manifest.json'
 const GLOB_META = /[*?{}]/u
 const TOP_KEYS = new Set(['version', 'roles', 'owners', 'maxContextWords'])
@@ -69,14 +69,6 @@ Exit codes: 0 valid report/check (including advisory findings), 1 missing declar
 pinned archived note, or exceeded budget, 2 usage, schema, unknown role, empty owner scope, or Git/environment error.`
 
 class UsageError extends Error {}
-
-function countWords(text) {
-  return text
-    .replace(CJK, ' x ')
-    .split(/\s+/u)
-    .filter(token => token.length > 0 && !CJK_PUNCTUATION_ONLY.test(token))
-    .length
-}
 
 function measureTextCost(text) {
   const bytes = Buffer.byteLength(text, 'utf8')
@@ -546,8 +538,7 @@ function isRegularFile(root, relPath) {
   }
 }
 
-function visibleBlocks(text) {
-  const lines = text.split(/\r?\n/u)
+function visibleBlocks(lines) {
   let frontMatterEnd = 0
   if (lines[0] === '---') {
     const close = lines.findIndex((line, index) => index > 0 && (line === '---' || line === '...'))
@@ -638,23 +629,11 @@ function slug(heading) {
 }
 
 function sumRangeCost(info, startLine, endLine) {
-  let words = 0
-  let effectiveWords = 0
-  let covered = 0
-  for (const seg of info.segments) {
-    if (seg.startLine >= startLine && seg.endLine <= endLine) {
-      words += seg.words
-      effectiveWords += seg.effectiveWords
-      covered += seg.endLine - seg.startLine + 1
-    }
-  }
-  const bytes = (startLine === 1 && endLine === info.totalLines)
-    ? info.totalBytes
-    : Buffer.byteLength(info.rawLines.slice(startLine - 1, endLine).join('\n'), 'utf8')
-  if (covered !== endLine - startLine + 1) {
-    const fallback = measureTextCost(info.rawLines.slice(startLine - 1, endLine).join('\n'))
-    return { words: fallback.words, bytes, effectiveWords: fallback.effectiveWords, dense: fallback.dense }
-  }
+  const before = info.prefix.get(startLine)
+  const after = info.prefix.get(endLine + 1)
+  const words = after.words - before.words
+  const effectiveWords = after.effectiveWords - before.effectiveWords
+  const bytes = startLine === 1 && endLine === info.totalLines ? info.totalBytes : after.bytes - before.bytes - 1
   return { words, bytes, effectiveWords, dense: effectiveWords > words }
 }
 
@@ -664,7 +643,7 @@ function inspectFile(root, relFile) {
   const abs = resolve(root, relFile)
   if (fileInfoCache.has(abs)) return fileInfoCache.get(abs)
   if (!isRegularFile(root, relFile)) {
-    const missing = { exists: false, rawLines: [], totalLines: 0, totalWords: 0, totalBytes: 0, totalEffectiveWords: 0, totalDense: false, segments: [], sections: new Map() }
+    const missing = { exists: false }
     fileInfoCache.set(abs, missing)
     return missing
   }
@@ -688,8 +667,8 @@ function inspectFile(root, relFile) {
       headings.push({ id, level, startLine })
       cutSet.add(startLine)
     }
-    const blockLines = visibleBlocks(text)
-    const noCodeLines = blankInlineCode(blockLines.join('\n')).split('\n')
+    const blockLines = visibleBlocks(rawLines)
+    const noCodeLines = /<a\s/iu.test(text) ? blankInlineCode(blockLines.join('\n')).split('\n') : null
     const isParagraph = line => line.trim() !== '' && !/^\s{0,3}(?:#{1,6}(?:\s|$)|>|\||(?:=+|-+)\s*$)/u.test(line) && !LIST_ITEM.test(line)
     blockLines.forEach((line, index) => {
       const atx = /^\s{0,3}(#{1,6})(?:\s+(.*?))?(?:\s+#+)?\s*$/u.exec(line)
@@ -701,31 +680,34 @@ function inspectFile(root, relFile) {
         const level = line.trim().startsWith('=') ? 1 : 2
         registerHeading(unwrapInlineCode(blockLines.slice(start, index).map(item => item.trim()).join(' ')), level, start + 1)
       }
-      for (const match of (noCodeLines[index] ?? '').matchAll(/<a\s+[^>]*(?:id|name)=["']([^"']+)["']/giu)) {
+      if (!noCodeLines) return
+      for (const match of noCodeLines[index].matchAll(/<a\s+[^>]*(?:id|name)=["']([^"']+)["']/giu)) {
         htmlAnchors.push({ id: match[1].toLowerCase(), startLine: index + 1 })
         cutSet.add(index + 1)
       }
     })
   }
   const cuts = [...cutSet].filter(n => n >= 1 && n <= totalLines + 1).sort((a, b) => a - b)
-  const segments = []
-  for (let i = 0; i < cuts.length - 1; i++) {
-    const startLine = cuts[i]
-    const endLine = cuts[i + 1] - 1
-    if (startLine <= endLine) {
-      const segCost = measureTextCost(rawLines.slice(startLine - 1, endLine).join('\n'))
-      segments.push({ startLine, endLine, ...segCost })
-    }
+  const prefix = new Map([[1, { words: 0, bytes: 0, effectiveWords: 0 }]])
+  for (let index = 1; index < cuts.length; index++) {
+    const start = cuts[index - 1]
+    const end = cuts[index]
+    const previous = prefix.get(start)
+    const cost = measureTextCost(rawLines.slice(start - 1, end - 1).join('\n'))
+    prefix.set(end, {
+      words: previous.words + cost.words,
+      effectiveWords: previous.effectiveWords + cost.effectiveWords,
+      bytes: previous.bytes + cost.bytes + 1,
+    })
   }
   const info = {
     exists: true,
-    rawLines,
+    prefix,
     totalLines,
     totalWords: 0,
     totalBytes,
     totalEffectiveWords: 0,
     totalDense: false,
-    segments,
     sections: new Map(),
   }
   const fullCost = sumRangeCost(info, 1, totalLines)
@@ -734,21 +716,15 @@ function inspectFile(root, relFile) {
   info.totalDense = fullCost.dense
   for (const anchor of htmlAnchors) {
     if (!info.sections.has(anchor.id)) {
-      const secCost = sumRangeCost(info, anchor.startLine, totalLines)
-      info.sections.set(anchor.id, { startLine: anchor.startLine, endLine: totalLines, ...secCost })
+      info.sections.set(anchor.id, { startLine: anchor.startLine, endLine: totalLines })
     }
   }
-  for (let i = 0; i < headings.length; i++) {
-    const current = headings[i]
-    let endLine = totalLines
-    for (let j = i + 1; j < headings.length; j++) {
-      if (headings[j].level <= current.level) {
-        endLine = headings[j].startLine - 1
-        break
-      }
-    }
-    const secCost = sumRangeCost(info, current.startLine, endLine)
-    info.sections.set(current.id, { startLine: current.startLine, endLine, ...secCost })
+  const parents = []
+  for (const heading of headings) {
+    while (parents.length && parents.at(-1).level >= heading.level) parents.pop().endLine = heading.startLine - 1
+    heading.endLine = totalLines
+    parents.push(heading)
+    info.sections.set(heading.id, heading)
   }
   fileInfoCache.set(abs, info)
   return info
@@ -767,7 +743,7 @@ function measureTarget(root, target) {
   if (!sec) {
     return { file, anchor, exists: true, anchorExists: false, words: 0, bytes: 0, effectiveWords: 0, dense: false, startLine: null, endLine: null }
   }
-  return { file, anchor, exists: true, anchorExists: true, words: sec.words, bytes: sec.bytes, effectiveWords: sec.effectiveWords, dense: sec.dense, startLine: sec.startLine, endLine: sec.endLine }
+  return { file, anchor, exists: true, anchorExists: true, ...sumRangeCost(info, sec.startLine, sec.endLine), startLine: sec.startLine, endLine: sec.endLine }
 }
 
 function computeWorkingSetTotals(root, readList) {
@@ -1383,7 +1359,7 @@ function main() {
     return 0
   }
   if (options.version) {
-    console.log(`docs-context (doc-stewardship) ${VERSION}`)
+    console.log(`docs-context (sustainable-engineering) ${VERSION}`)
     return 0
   }
   const root = resolve(options.root)

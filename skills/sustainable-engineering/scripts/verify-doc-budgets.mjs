@@ -1,12 +1,12 @@
 #!/usr/bin/env node
-// sustainable-engineering v1.5.0
+// sustainable-engineering v2.0.0
 
 import { execFileSync } from 'node:child_process'
 import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { parseArgs } from 'node:util'
 
-const VERSION = '1.5.0'
+const VERSION = '2.0.0'
 const HELP = `Usage: node verify-doc-budgets.mjs [--root <dir>] [--manifest <file>] [--list]
          [--base <git-ref> [--allow-ceiling-change]]
 
@@ -355,7 +355,23 @@ function main() {
     const base = loadBase(root, options.base, manifestRel)
     if (base.manifest !== null) {
       const before = base.manifest
+      const retired = [...before.exact.keys()].filter(file => !now.byKey.has(file) && !existsSync(resolve(root, file)))
+      const relocations = new Map()
+      if (retired.length) {
+        const changes = git(root, ['diff', '--name-status', '--find-renames', '--relative', '-z', base.mergeBase, '--']).split('\0')
+        for (let index = 0; index < changes.length - 1;) {
+          const status = changes[index++]
+          const file = changes[index++]
+          if (status.startsWith('R')) relocations.set(file, changes[index++])
+          const parent = file.slice(0, file.lastIndexOf('/') + 1)
+          if (status === 'D' && parent && !repoFiles.some(path => path.startsWith(parent))) relocations.set(file, null)
+        }
+      }
       for (const [key, ceiling] of before.entries) {
+        if (!now.byKey.has(key) && before.exact.has(key) && relocations.has(key)) {
+          const target = relocations.get(key)
+          if (target === null || effectiveCeiling(now, target)?.ceiling <= ceiling) continue
+        }
         if (!now.byKey.has(key)) changes.push(`${key}: budgeted at ${ceiling} in ${options.base}, but this change removes its entry`)
         else if (now.byKey.get(key) > ceiling) changes.push(`${key}: ceiling rose from ${ceiling} to ${now.byKey.get(key)}`)
       }

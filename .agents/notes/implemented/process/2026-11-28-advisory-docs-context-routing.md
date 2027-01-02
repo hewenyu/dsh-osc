@@ -1,7 +1,7 @@
 # Agent Note: Provide one fragmented ownership model in docs-context.mjs with advisory diff output
 
 Status: implemented
-Touches: skills/doc-stewardship/**, .github/docs-ownership.manifest.json, tests/docs-context.test.mjs
+Touches: skills/sustainable-engineering/scripts/docs-context.mjs, skills/sustainable-engineering/references/{ownership-routing,stewardship-workflows}.md, .github/docs-ownership.manifest.json, tests/docs-context.test.mjs
 
 ## Problem
 
@@ -9,7 +9,7 @@ Small models struggle to select the right 2–3 docs from a large repository wit
 
 ## Decision
 
-`skills/doc-stewardship/scripts/docs-context.mjs` serves both minimal context selection (`--context`) and change-impact review (`--base`) from one version-1 ownership schema, plus `--check` for integrity:
+`skills/sustainable-engineering/scripts/docs-context.mjs` serves both minimal context selection (`--context`) and change-impact review (`--base`) from one version-1 ownership schema, plus `--check` for integrity:
 
 - Repeatable `--manifest <file-or-glob>` merges package-local fragments (all paths relative to `--root`), enforcing globally unique `owners[].id` and union-merging matching `roles`.
 - `--context` outputs deduplicated, categorized declared minimum reading lists (root-to-leaf active `AGENTS.md`, excluding packaged skill template `AGENTS.md`; `owners[].docs` including `#anchor` slices; `owners[].coupled` whole-file contracts; additive `--role` reads; pinned `owners[].read` slices), byte/word cost with dense-file guards against `maxContextWords`, and explicit `unmappedPaths`.

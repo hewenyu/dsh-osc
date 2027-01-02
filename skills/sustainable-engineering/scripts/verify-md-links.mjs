@@ -1,12 +1,12 @@
 #!/usr/bin/env node
-// sustainable-engineering v1.5.0
+// sustainable-engineering v2.0.0
 
 import { execFileSync } from 'node:child_process'
 import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { parseArgs } from 'node:util'
 
-const VERSION = '1.5.0'
+const VERSION = '2.0.0'
 const DEFAULT_EXCLUDES = ['**/skills/sustainable-engineering/templates/**']
 const HELP = `Usage: node verify-md-links.mjs [--root <dir>] [--exclude <glob>]... [--no-default-excludes]
          [--no-anchors] [--allow-empty]

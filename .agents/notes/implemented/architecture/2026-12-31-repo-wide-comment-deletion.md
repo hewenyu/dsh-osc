@@ -1,7 +1,7 @@
 # Agent Note: Delete every source comment except toolchain directives
 
 Status: implemented
-Touches: skills/unslop/**, skills/sustainable-engineering/**, tests/verify-diff-hygiene.test.mjs, .github/workflows/verify.yml, .claude-plugin/marketplace.json
+Touches: skills/sustainable-engineering/scripts/verify-diff-hygiene.mjs, skills/sustainable-engineering/references/comment-hygiene.md, tests/verify-diff-hygiene.test.mjs, .github/workflows/verify.yml
 
 ## Problem
 
@@ -9,7 +9,7 @@ Four-way routing kept five categories of comment alive — license headers, exte
 
 ## Decision
 
-1. **One rule: delete every comment.** [`verify-diff-hygiene.mjs`](../../../../skills/unslop/scripts/verify-diff-hygiene.mjs) (unslop 2.0.0) scans every code file in the repository by default and fails on any comment that is not a directive the toolchain itself parses: `//go:embed`, `//go:generate`, `//go:build`, `// +build`, `/// <reference ... />`, `@__PURE__`, webpack chunk-name pragmas, `prettier-ignore`, `biome-ignore`, `# fmt:`, `# yapf:`, `# isort:`, `# rubocop:disable`, `# yaml-language-server:`, coverage pragmas (`istanbul`/`c8`/`v8 ignore`, `# pragma: no cover`), `# pyright: ignore`, `# mypy:`, scheduler directives, the shebang, encoding and magic comments, and the release version header read by `sync-governance.mjs`. `--allow <regex>` extends the list for a house directive.
+1. **One rule: delete every comment except toolchain directives.** [`verify-diff-hygiene.mjs`](../../../../skills/sustainable-engineering/scripts/verify-diff-hygiene.mjs) checks supported source files across the repository by default. Preserve [machine-readable directives](../../../../skills/sustainable-engineering/references/comment-hygiene.md) only where the tool recognizes them, such as the Go generated marker before the package clause. `--allow <regex>` extends the list for a house directive.
 2. **Suppressions stay blocked unless explained.** `@ts-ignore` always fails. `@ts-expect-error`, `@ts-nocheck`, `eslint-disable*`, `# type: ignore`, `# noqa`, and `//nolint` fail unless they name an exact rule and a concrete reason. Rust `#[allow(...)]` is an attribute, so no comment can justify it and it always fails.
 3. **Prose files are out of scope.** Markdown is never scanned: decisions belong in `docs/` and `.agents/notes/`, not in source comments.
 4. **`--base` and `--files` remain as optional narrowing** for adopting the rule where a legacy backlog exists. CI runs the unfiltered whole-repository scan on every push and pull request.

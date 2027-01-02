@@ -1,6 +1,6 @@
 # Stewardship workflows: incremental sync and periodic pruning
 
-Procedures for operating `doc-stewardship` continuously on repositories with frequent small PRs, parallel agents, and mixed model sizes.
+Maintain repository documentation across frequent small PRs, parallel agents and mixed model sizes.
 
 ## Incremental post-PR sync
 

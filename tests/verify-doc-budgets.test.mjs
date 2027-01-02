@@ -203,6 +203,20 @@ describe('verify-doc-budgets', () => {
       assert.match(allowed.out, /ceiling rose from 10 to 20/u)
     })
 
+    it('preserves ceilings across tracked moves and retires a deleted directory', t => {
+      const dir = seeded(t)
+      git(dir, 'mv', 'docs/architecture.md', 'design.md')
+      manifest(dir, { 'AGENTS.md': 10, 'design.md': 10 })
+      assert.equal(run('verify-doc-budgets.mjs', ['--base', 'HEAD'], dir).code, 0)
+      manifest(dir, { 'AGENTS.md': 10, 'design.md': 11 })
+      assert.equal(run('verify-doc-budgets.mjs', ['--base', 'HEAD'], dir).code, 1)
+      git(dir, 'rm', '-f', 'design.md')
+      manifest(dir, { 'AGENTS.md': 10 })
+      assert.equal(run('verify-doc-budgets.mjs', ['--base', 'HEAD'], dir).code, 0)
+      write(dir, 'docs/current.md', 'active')
+      assert.equal(run('verify-doc-budgets.mjs', ['--base', 'HEAD'], dir).code, 1)
+    })
+
     it('negative control: removing a budgeted entry fails', (t) => {
       const dir = seeded(t)
       manifest(dir, { 'AGENTS.md': 10 })

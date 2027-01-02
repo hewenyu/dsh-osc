@@ -1,6 +1,7 @@
 # Agent Note: Integrate plain-human briefings and anti-calque localization into existing skills
 
 Status: implemented
+Archived: 2027-01-01
 Touches: skills/unslop/SKILL.md, skills/unslop/references/**, skills/doc-stewardship/SKILL.md, skills/doc-stewardship/references/**, skills/sustainable-engineering/SKILL.md, skills/sustainable-engineering/templates/AGENTS.md, AGENTS.md
 
 ## Problem
@@ -24,7 +25,7 @@ Keep the four-skill topology and integrate plain-human briefings (**达**) and i
 
 - **Publish a fifth standalone `plain-language` (or `human-translator`) skill.** Rejected: routine coding sessions still emit `"夹具"` unless root `AGENTS.md` carries standing rules, while explicit prose prompts (`"把这段 PR 描述改成业务能看懂的自然中文"`) trigger both `unslop` and the fifth skill simultaneously and split prose rules across two homes, violating the anti-fragmentation rule in [2026-11-28-independent-core-and-doc-stewardship-skills.md](2026-11-28-independent-core-and-doc-stewardship-skills.md). Revisit a separate read-only briefing skill only if cross-repo stakeholder briefing workflows outgrow `unslop`'s 800-word entry budget.
 - **Expand `unslop` triggers without a read-only deliverable gate.** Rejected: violates the read-only vs. mutating separation established in [2026-12-02-unslop-and-adversarial-review-skills.md](2026-12-02-unslop-and-adversarial-review-skills.md) whenever a caller asks only to explain a change or rewrite pasted text.
-- **Add a regex banned-word script for calques (`"夹具"`, `"表面"`, `"卫生"`, `"墓碑"`).** Rejected: legitimate in hardware/manufacturing jigs, graphics, healthcare, LSM storage docs, and negative examples; context-blind word bans repeat the false-positive failure mode rejected in [2026-11-28-advisory-docs-context-routing.md](../process/2026-11-28-advisory-docs-context-routing.md).
+- **Add a regex banned-word script for calques (`"夹具"`, `"表面"`, `"卫生"`, `"墓碑"`).** Rejected: legitimate in hardware/manufacturing jigs, graphics, healthcare, LSM storage docs, and negative examples; context-blind word bans repeat the false-positive failure mode rejected in [2026-11-28-advisory-docs-context-routing.md](../../implemented/process/2026-11-28-advisory-docs-context-routing.md).
 - **Add a 14th `terminology.md` starter template linked from `docs-AGENTS.md`.** Rejected: pre-wires dead links or empty boilerplate tables in projects without recurring term drift.
 
 ## Consequences

@@ -31,7 +31,7 @@ jobs:
           if [ -z "$BASE_SHA" ] || [ "$BASE_SHA" = "0000000000000000000000000000000000000000" ]; then
             BASE_SHA=HEAD
           fi
-          node skills/acceptance-gate/scripts/verify-acceptance.mjs --project --base "$BASE_SHA" --timeout-ms 60000
+          node skills/sustainable-engineering/scripts/verify-acceptance.mjs --project --base "$BASE_SHA" --timeout-ms 60000
 
       - name: Word budgets (SKILL.md, references, AGENTS.md, READMEs, live notes)
         env:
@@ -67,10 +67,13 @@ jobs:
           node skills/sustainable-engineering/scripts/verify-governance-tree.mjs "$@"
 
       - name: Ownership manifest integrity
-        run: node skills/doc-stewardship/scripts/docs-context.mjs --manifest .github/docs-ownership.manifest.json --check
+        run: node skills/sustainable-engineering/scripts/docs-context.mjs --manifest .github/docs-ownership.manifest.json --check
+
+      - name: Verify equivalent section routing at scale
+        run: node benchmarks/context.mjs
 
       - name: Source comment and suppression hygiene
-        run: node skills/unslop/scripts/verify-diff-hygiene.mjs
+        run: node skills/sustainable-engineering/scripts/verify-diff-hygiene.mjs
 
   macos-acceptance:
     runs-on: macos-latest

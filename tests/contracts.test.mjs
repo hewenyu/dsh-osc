@@ -10,15 +10,12 @@ import {
   NOTES,
   parseSkillFrontmatter,
   REPO,
-  REVIEW_SCRIPTS,
   run,
   runAt,
   sandbox,
   SCRIPTS,
-  STEWARD_SCRIPTS,
   TEMPLATES,
   TIMEOUT,
-  UNSLOP_SCRIPTS,
   write,
 } from './helpers.mjs'
 
@@ -84,7 +81,7 @@ describe('every script', () => {
     const samples = [
       ['src/**/*.{ts,tsx}', ['src/a.ts', 'src/deep/b.tsx', 'src/c.js', 'lib/a.ts'], [true, true, false, false]],
       ['**/AGENTS.md', ['AGENTS.md', 'docs/AGENTS.md', 'a/b/AGENTS.md', 'docs/AGENTS.mdx'], [true, true, true, false]],
-      ['skills/*/scripts/*.mjs', ['skills/unslop/scripts/verify-diff-hygiene.mjs', 'skills/a/b/scripts/x.mjs', 'skills/unslop/SKILL.md'], [true, false, false]],
+      ['skills/*/scripts/*.mjs', ['skills/sustainable-engineering/scripts/verify-diff-hygiene.mjs', 'skills/a/b/scripts/x.mjs', 'skills/sustainable-engineering/SKILL.md'], [true, false, false]],
       ['src/file?.ts', ['src/file1.ts', 'src/file12.ts', 'src/file/.ts'], [true, false, false]],
       ['dir/a+b(1).ts', ['dir/a+b(1).ts', 'dir/aab(1).ts'], [true, false]],
     ]
@@ -201,17 +198,61 @@ describe('templates compose into the adoption rungs', () => {
     assert.match(readFileSync(join(TEMPLATES, 'lefthook.yml'), 'utf8'), /\[ ! -f scripts\/governance\/ratchet\.baseline\.json \] && \[ ! -f scripts\/governance\/ratchet\.config\.json \]; \} \|\|/u)
   })
 
-  describe('the workflow template ratchet step, executed', () => {
+  const workflowStep = name => {
     const template = readFileSync(join(TEMPLATES, 'github-actions-governance.yml'), 'utf8').split('\n')
-    const start = template.findIndex(line => line.includes('- name: Legacy ratchet'))
+    const start = template.findIndex(line => line.includes(`- name: ${name}`))
+    assert.notEqual(start, -1, `missing workflow step ${name}`)
     const runLine = template.findIndex((line, index) => index > start && /^\s*run: \|\s*$/u.test(line))
+    assert.notEqual(runLine, -1, `missing run block for ${name}`)
     const indent = template[runLine + 1].match(/^\s*/u)[0]
     const body = []
     for (const line of template.slice(runLine + 1)) {
       if (line.trim() !== '' && !line.startsWith(indent)) break
       body.push(line.slice(indent.length))
     }
-    const step = body.join('\n')
+    return body.join('\n')
+  }
+
+  const runWorkflowStep = (dir, step, env) => {
+    const result = spawnSync('bash', ['-e', '-c', step], {
+      cwd: dir, encoding: 'utf8', timeout: TIMEOUT,
+      env: { ...process.env, PATH: `${dirname(process.execPath)}${delimiter}${process.env.PATH}`, ...env },
+    })
+    assert.equal(result.error, undefined)
+    return { code: result.status, out: result.stdout, err: result.stderr }
+  }
+
+  it('runs adopted project checks and rejects deletion of a committed ledger', t => {
+    const dir = sandbox(t)
+    git(dir, 'init', '-q')
+    write(dir, 'README.md', '# Demo\n')
+    commitAll(dir, 'no checks yet')
+    const step = workflowStep('Adopted project checks')
+    const check = base => runWorkflowStep(dir, step, { BASE_SHA: base })
+    assert.equal(check('').code, 0)
+    copyScripts(dir, ['docs-context.mjs', 'verify-diff-hygiene.mjs', 'verify-acceptance.mjs'])
+    write(dir, 'scripts/governance/docs-ownership.manifest.json', JSON.stringify({
+      version: 1, owners: [{ id: 'tools', paths: ['scripts/**'], docs: ['README.md'] }],
+    }))
+    write(dir, '.github/acceptance.json', JSON.stringify({
+      version: 1, criteria: [], coupled: [], blockers: [],
+      regressionSuite: [{ id: 'readme', round: 1, command: 'cat README.md', expectOutput: '# Demo' }],
+    }))
+    commitAll(dir, 'adopt project checks')
+    const result = check('HEAD^')
+    assert.equal(result.code, 0, result.err)
+    assert.match(result.out, /manifest\(s\) valid/u)
+    assert.match(result.out, /source file\(s\) clean/u)
+    assert.match(result.out, /ready=true/u)
+    git(dir, 'rm', '-q', '.github/acceptance.json')
+    commitAll(dir, 'drop project ledger')
+    const removed = check('HEAD^')
+    assert.equal(removed.code, 1, removed.err)
+    assert.match(removed.err, /missing_project/u)
+  })
+
+  describe('the workflow template ratchet step, executed', () => {
+    const step = workflowStep('Legacy ratchet')
     const RATCHET_CONFIG = { baseline: 'scripts/governance/ratchet.baseline.json', rules: [{ id: 'no-any-cast', pattern: '\\bas\\s+any\\b', include: ['src/**/*.ts'] }] }
 
     const repo = (t, { adopt }) => {
@@ -227,13 +268,7 @@ describe('templates compose into the adoption rungs', () => {
       git(dir, 'checkout', '-q', '-b', 'topic')
       return dir
     }
-    const runStep = (dir, extraEnv = {}) => {
-      const result = spawnSync('bash', ['-e', '-c', step], {
-        cwd: dir, encoding: 'utf8', timeout: TIMEOUT,
-        env: { ...process.env, GOV_BASE: 'main', PATH: `${dirname(process.execPath)}${delimiter}${process.env.PATH}`, ...extraEnv },
-      })
-      return { code: result.status, out: result.stdout, err: result.stderr }
-    }
+    const runStep = (dir, extraEnv) => runWorkflowStep(dir, step, { GOV_BASE: 'main', ...extraEnv })
 
     it('extracts a non-empty step body that calls the checker with --base and override support', () => {
       assert.match(step, /if \[ -n "\$GOV_BASE" \]; then set -- "\$@" --base "\$GOV_BASE"; fi/u)
@@ -347,20 +382,24 @@ describe('templates compose into the adoption rungs', () => {
   it('keeps localization edits scoped to touched paragraphs across the guide and entry', () => {
     const scope = text => text.match(/calques in touched (paragraphs|sections)/iu)?.[1]
     for (const file of ['SKILL.md', 'references/stewardship-workflows.md']) {
-      const text = readFileSync(join(REPO, 'skills/doc-stewardship', file), 'utf8')
+      const text = readFileSync(join(REPO, 'skills/sustainable-engineering', file), 'utf8')
       assert.equal(scope(text), 'paragraphs', file)
       assert.notEqual(scope(text.replaceAll('touched paragraphs', 'touched sections')), 'paragraphs')
     }
   })
 
-  it('the plugin manifest exports all five independent skills with valid versions', () => {
-    const marketplace = JSON.parse(readFileSync(join(REPO, '.claude-plugin/marketplace.json'), 'utf8'))
-    const names = marketplace.plugins.map(p => p.name)
-    assert.deepEqual(names, ['sustainable-engineering', 'doc-stewardship', 'unslop', 'adversarial-review', 'acceptance-gate'])
-    for (const plugin of marketplace.plugins) {
-      assert.match(plugin.version, /^\d+\.\d+\.\d+$/u)
-      assert.equal(plugin.skills.length, 1)
-      assert.ok(existsSync(join(REPO, plugin.skills[0], 'SKILL.md')))
+  it('publishes exactly one skill through every install path', () => {
+    const [plugin] = MARKETPLACE.plugins
+    assert.equal(MARKETPLACE.plugins.length, 1)
+    assert.equal(plugin.name, 'sustainable-engineering')
+    assert.match(plugin.version, /^\d+\.\d+\.\d+$/u)
+    assert.deepEqual(plugin.skills, [`./skills/${plugin.name}`])
+    const entries = readdirSync(join(REPO, 'skills'), { recursive: true }).filter(file => file.endsWith('SKILL.md'))
+    assert.deepEqual(entries, [join(plugin.name, 'SKILL.md')])
+    for (const file of ['README.md', 'README.en.md']) {
+      const readme = readFileSync(join(REPO, file), 'utf8')
+      assert.deepEqual(readme.match(/^\/plugin install .+$/gmu), [`/plugin install ${plugin.name}@${MARKETPLACE.name}`])
+      assert.ok(readme.includes(`cp -R "$TMP/skills/${plugin.name}"`))
     }
   })
 
@@ -401,17 +440,8 @@ describe('templates compose into the adoption rungs', () => {
   })
 })
 
-describe('five-skill suite standalone isolation', () => {
-  const SKILLS = ['sustainable-engineering', 'doc-stewardship', 'unslop', 'adversarial-review', 'acceptance-gate']
-
-  const walkMarkdown = (dir, out = []) => {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const full = join(dir, entry.name)
-      if (entry.isDirectory()) walkMarkdown(full, out)
-      else if (entry.name.endsWith('.md')) out.push(full)
-    }
-    return out
-  }
+describe('installed engineering workflow', () => {
+  const skill = 'sustainable-engineering'
 
   it('negative control: frontmatter validator rejects unquoted colon-space scalars', () => {
     assert.throws(
@@ -420,37 +450,32 @@ describe('five-skill suite standalone isolation', () => {
     )
   })
 
-  for (const skill of SKILLS) {
-    it(`${skill} has valid YAML frontmatter, zero sibling links, and resolves all links when copied alone`, (t) => {
-      const dir = sandbox(t)
-      const dest = join(dir, 'skills', skill)
-      copyTree(resolve(REPO, 'skills', skill), dest)
-
-      const fm = parseSkillFrontmatter(readFileSync(join(dest, 'SKILL.md'), 'utf8'))
-      assert.equal(fm.name, skill)
-      assert.ok(typeof fm.description === 'string' && fm.description.length > 20)
-
-      const siblings = SKILLS.filter(other => other !== skill)
-      for (const md of walkMarkdown(dest)) {
-        const text = readFileSync(md, 'utf8')
-        for (const other of siblings) {
-          assert.doesNotMatch(text, new RegExp(`\\.\\./${other}\\b`, 'u'), `${md} must not link to sibling skill ${other}`)
-        }
-      }
-
-      const links = run('verify-md-links.mjs', ['--root', dir], dir)
-      assert.equal(links.code, 0, `${skill} isolated link check failed: ${links.err}`)
-
-      const isolatedScriptsDir = join(dest, 'scripts')
-      if (existsSync(isolatedScriptsDir)) {
-        for (const entry of readdirSync(isolatedScriptsDir)) {
-          if (!entry.endsWith('.mjs')) continue
-          const res = runAt(isolatedScriptsDir, entry, ['--version'], dir)
-          assert.equal(res.code, 0, `${skill}/${entry} failed in isolation: ${res.err}`)
-        }
-      }
-    })
-  }
+  it('installs the complete workflow and detects a missing tool', t => {
+    const repo = sandbox(t)
+    const dest = join(repo, '.agents/skills', skill)
+    copyTree(join(REPO, MARKETPLACE.plugins[0].skills[0]), dest)
+    const entry = readFileSync(join(dest, 'SKILL.md'), 'utf8')
+    const metadata = parseSkillFrontmatter(entry)
+    assert.equal(metadata.name, skill)
+    assert.ok(metadata.description.length > 20)
+    const tools = join(dest, 'scripts')
+    const sync = mode => runAt(tools, 'sync-governance.mjs', [mode, '--all'], repo)
+    const links = runAt(tools, 'verify-md-links.mjs', [], repo)
+    assert.equal(links.code, 0, links.err)
+    assert.equal(sync('--apply').code, 0)
+    assert.equal(sync('--check').code, 0)
+    const installed = join(repo, 'scripts/governance')
+    for (const { script, version } of ALL_SCRIPTS) {
+      assert.ok(entry.includes(`](scripts/${script})`), script)
+      const probe = runAt(installed, script, ['--version'], repo)
+      assert.equal(probe.code, 0, probe.err)
+      assert.ok(probe.out.includes(`(${skill}) ${version}`))
+    }
+    unlinkSync(join(installed, 'verify-review-proof.mjs'))
+    const missing = sync('--check')
+    assert.equal(missing.code, 1)
+    assert.match(missing.err, /verify-review-proof\.mjs: target missing/u)
+  })
 
   function findReferenceWiringIssues(t, rootDir, manifestRelPath) {
     const manifest = JSON.parse(readFileSync(join(rootDir, manifestRelPath), 'utf8'))
@@ -459,18 +484,13 @@ describe('five-skill suite standalone isolation', () => {
 
     const refs = []
     const issues = []
-    for (const skill of SKILLS) {
-      const refsDir = join(probeDir, 'skills', skill, 'references')
-      if (!existsSync(refsDir)) continue
-      for (const entry of readdirSync(refsDir, { withFileTypes: true })) {
-        if (!entry.isFile() || !entry.name.endsWith('.md')) continue
-        const relFromRepo = `skills/${skill}/references/${entry.name}`
-        if (typeof manifest[relFromRepo] !== 'number') {
-          issues.push(`unbudgeted reference: ${relFromRepo}`)
-        }
-        refs.push({ skill, name: entry.name, relFromRepo, relFromSkill: `references/${entry.name}` })
-        unlinkSync(join(refsDir, entry.name))
-      }
+    const refsDir = join(probeDir, 'skills', skill, 'references')
+    for (const entry of readdirSync(refsDir, { withFileTypes: true })) {
+      if (!entry.isFile() || !entry.name.endsWith('.md')) continue
+      const relFromRepo = `skills/${skill}/references/${entry.name}`
+      if (typeof manifest[relFromRepo] !== 'number') issues.push(`unbudgeted reference: ${relFromRepo}`)
+      refs.push({ skill, relFromRepo, relFromSkill: `references/${entry.name}` })
+      unlinkSync(join(refsDir, entry.name))
     }
 
     const linkRes = run('verify-md-links.mjs', ['--root', probeDir, '--no-anchors'], probeDir)
@@ -497,124 +517,76 @@ describe('five-skill suite standalone isolation', () => {
     const dir = sandbox(t)
     copyTree(resolve(REPO, 'skills'), join(dir, 'skills'))
     const manifest = JSON.parse(readFileSync(join(REPO, '.github/doc-budgets.manifest.json'), 'utf8'))
-    manifest['skills/unslop/references/commented-guide.md'] = 1000
-    manifest['skills/unslop/references/code-guide.md'] = 1000
+    manifest['skills/sustainable-engineering/references/commented-guide.md'] = 1000
+    manifest['skills/sustainable-engineering/references/code-guide.md'] = 1000
     write(dir, '.github/doc-budgets.manifest.json', JSON.stringify(manifest, null, 2))
 
-    write(dir, 'skills/unslop/references/orphan-guide.md', '# Orphan\n')
-    write(dir, 'skills/unslop/references/commented-guide.md', '# Commented\n')
-    write(dir, 'skills/unslop/references/code-guide.md', '# Code\n')
-    const unslopEntry = readFileSync(join(dir, 'skills/unslop/SKILL.md'), 'utf8')
+    write(dir, 'skills/sustainable-engineering/references/orphan-guide.md', '# Orphan\n')
+    write(dir, 'skills/sustainable-engineering/references/commented-guide.md', '# Commented\n')
+    write(dir, 'skills/sustainable-engineering/references/code-guide.md', '# Code\n')
+    const skillEntry = readFileSync(join(dir, 'skills/sustainable-engineering/SKILL.md'), 'utf8')
     write(
       dir,
-      'skills/unslop/SKILL.md',
-      `${unslopEntry}\n<!-- [commented](references/commented-guide.md) -->\n\`[code](references/code-guide.md)\`\n`,
+      'skills/sustainable-engineering/SKILL.md',
+      `${skillEntry}\n<!-- [commented](references/commented-guide.md) -->\n\`[code](references/code-guide.md)\`\n`,
     )
 
     const issues = findReferenceWiringIssues(t, dir, '.github/doc-budgets.manifest.json')
-    assert.ok(issues.includes('unbudgeted reference: skills/unslop/references/orphan-guide.md'))
-    assert.ok(issues.includes('unlinked reference in unslop/SKILL.md: references/orphan-guide.md'))
-    assert.ok(!issues.includes('unbudgeted reference: skills/unslop/references/commented-guide.md'))
-    assert.ok(issues.includes('unlinked reference in unslop/SKILL.md: references/commented-guide.md'))
-    assert.ok(issues.includes('unlinked reference in unslop/SKILL.md: references/code-guide.md'))
+    assert.ok(issues.includes('unbudgeted reference: skills/sustainable-engineering/references/orphan-guide.md'))
+    assert.ok(issues.includes('unlinked reference in sustainable-engineering/SKILL.md: references/orphan-guide.md'))
+    assert.ok(!issues.includes('unbudgeted reference: skills/sustainable-engineering/references/commented-guide.md'))
+    assert.ok(issues.includes('unlinked reference in sustainable-engineering/SKILL.md: references/commented-guide.md'))
+    assert.ok(issues.includes('unlinked reference in sustainable-engineering/SKILL.md: references/code-guide.md'))
   })
 
-  it('keeps entry SKILL.md word counts inside documented floor/ceiling ranges and passes repo self-governance checks', () => {
-    const list = run('verify-doc-budgets.mjs', ['--root', REPO, '--manifest', '.github/doc-budgets.manifest.json', '--list'], REPO)
-    assert.equal(list.code, 0, list.err)
-    const counts = new Map()
-    for (const line of list.out.split('\n')) {
-      const m = /^(?:ok|OVER)\s+(\d+)\s+\/\s+(\d+)\s+\S+\s+(\S+)$/u.exec(line.trim())
-      if (m) counts.set(m[3], Number(m[1]))
-    }
-    const core = counts.get('skills/sustainable-engineering/SKILL.md')
-    assert.ok(core >= 900 && core <= 1500, `core SKILL.md word count ${core} outside 900..1500`)
-    for (const skill of ['doc-stewardship', 'unslop', 'adversarial-review', 'acceptance-gate']) {
-      const words = counts.get(`skills/${skill}/SKILL.md`)
-      assert.ok(words >= 500 && words <= 800, `${skill} SKILL.md word count ${words} outside 500..800`)
-    }
-    const tree = run('verify-governance-tree.mjs', ['--root', REPO, '--bilingual', 'README.md:README.en.md'], REPO)
+  it('keeps the full workflow within its standing and combined reading budgets', () => {
+    const words = run('verify-doc-budgets.mjs', ['--manifest', '.github/doc-budgets.manifest.json', '--list'], REPO)
+    const count = Number(words.out.match(/^ok\s+(\d+)\s+\/\s+1500\s+\d+% skills\/sustainable-engineering\/SKILL\.md$/mu)?.[1])
+    assert.ok(count >= 900 && count <= 1500, `entry word count: ${count}`)
+    const manifest = ['--manifest', '.github/docs-ownership.manifest.json']
+    const checked = run('docs-context.mjs', [...manifest, '--check'], REPO)
+    assert.equal(checked.code, 0, checked.err)
+    const tree = run('verify-governance-tree.mjs', ['--bilingual', 'README.md:README.en.md'], REPO)
     assert.equal(tree.code, 0, tree.err)
-    const ownership = runAt(STEWARD_SCRIPTS, 'docs-context.mjs', ['--root', REPO, '--manifest', '.github/docs-ownership.manifest.json', '--check'], REPO)
-    assert.equal(ownership.code, 0, ownership.err)
+    const context = paths => {
+      const result = run('docs-context.mjs', [...manifest, '--role', 'doc-steward', '--context', ...paths, '--json'], REPO)
+      assert.equal(result.code, 0, result.err)
+      const data = JSON.parse(result.out)
+      assert.deepEqual(data.unmappedPaths, [])
+      assert.ok(!data.overBudget && data.maxContextWords <= 2800 && data.maxContextWords > 0)
+      assert.ok(data.readList.some(item => item.category === 'instructions' && item.path === 'AGENTS.md'))
+      assert.ok(data.readList.some(item => item.category === 'role-read' && item.path === '.agents/notes/README.md'))
+      assert.ok(data.readList.some(item => item.category === 'coupled' && item.path === '.claude-plugin/marketplace.json'))
+      assert.ok(data.readList.some(item => item.category === 'rationale' && item.path.endsWith('#decision')))
+      assert.ok(data.readList.some(item => item.path.startsWith(`skills/${skill}/SKILL.md#`)))
+      assert.ok(!data.readList.some(item => item.path.endsWith('templates/AGENTS.md')))
+      return data
+    }
+    const files = git(REPO, 'ls-files', '-z').split('\0').filter(file => file && existsSync(join(REPO, file)))
+    const full = context(files)
+    for (const { script } of ALL_SCRIPTS) {
+      const tool = `skills/${skill}/scripts/${script}`
+      const pair = [tool, `tests/${script.replace('.mjs', '.test.mjs')}`]
+      for (const paths of [[tool], pair, [...pair, `skills/${skill}/SKILL.md`]]) {
+        const data = context(paths)
+        assert.ok(data.effectiveWords <= full.effectiveWords)
+        for (const file of ['README.md', 'README.en.md']) {
+          const slice = data.readList.find(item => item.path.startsWith(`${file}#`))
+          const text = readFileSync(join(REPO, file), 'utf8').split(/\r?\n/u).slice(slice.startLine - 1, slice.endLine).join('\n')
+          assert.ok(text.includes(`](${tool})`), `${file} missing ${tool}`)
+        }
+      }
+    }
   })
 
-  it('replays all discovered scripts solo and paired, verifies table links and budgets, and checks all mapped files plus subtree AGENTS.md', (t) => {
-    const discovered = []
-    for (const skill of SKILLS) {
-      const scriptsDir = join(REPO, 'skills', skill, 'scripts')
-      if (!existsSync(scriptsDir)) continue
-      for (const name of readdirSync(scriptsDir).sort()) {
-        if (!name.endsWith('.mjs')) continue
-        const testPath = `tests/${name.replace(/\.mjs$/u, '.test.mjs')}`
-        assert.ok(existsSync(join(REPO, testPath)), `missing test file ${testPath}`)
-        discovered.push({
-          scriptPath: `skills/${skill}/scripts/${name}`,
-          testPath,
-          skillDoc: `skills/${skill}/SKILL.md`,
-          maxBudget: skill === 'sustainable-engineering' ? 3600 : 2800,
-        })
-      }
-    }
-    assert.equal(discovered.length, 10)
-    const readmeZhLines = readFileSync(join(REPO, 'README.md'), 'utf8').split(/\r?\n/u)
-    const readmeEnLines = readFileSync(join(REPO, 'README.en.md'), 'utf8').split(/\r?\n/u)
-    for (const { scriptPath, testPath, skillDoc, maxBudget } of discovered) {
-      const baseName = scriptPath.split('/').pop()
-      const linkRowRe = new RegExp(`^\\|\\s*\\[\`${baseName.replaceAll('.', '\\.')}\`\\]\\(${scriptPath.replaceAll('.', '\\.')}\\)\\s*\\|`, 'mu')
-      for (const paths of [[scriptPath], [scriptPath, testPath]]) {
-        const res = runAt(STEWARD_SCRIPTS, 'docs-context.mjs', [
-          '--root', REPO,
-          '--manifest', '.github/docs-ownership.manifest.json',
-          '--context', ...paths,
-          '--role', 'doc-steward',
-          '--json',
-        ], REPO)
-        assert.equal(res.code, 0, `${paths.join(' + ')}: ${res.err}`)
-        const data = JSON.parse(res.out)
-        assert.equal(data.overBudget, false, `${paths.join(' + ')} over budget`)
-        assert.ok(Number.isSafeInteger(data.maxContextWords) && data.maxContextWords === maxBudget, `${paths.join(' + ')} budget ${data.maxContextWords} !== ${maxBudget}`)
-        assert.ok(data.readList.some(i => i.category === 'instructions' && i.path === 'AGENTS.md'))
-        assert.ok(!data.readList.some(i => i.path === 'skills/sustainable-engineering/templates/AGENTS.md'))
-        assert.ok(data.readList.some(i => i.category === 'role-read' && i.path === '.agents/notes/README.md'))
-        assert.ok(data.readList.some(i => i.category === 'owner-doc' && i.path === skillDoc))
-        assert.ok(data.readList.some(i => i.category === 'coupled' && i.path === '.claude-plugin/marketplace.json'))
-        assert.ok(data.readList.some(i => i.category === 'rationale' && i.path.endsWith('#decision')))
-        assert.ok(data.readList.some(i => i.category === 'rationale' && i.path.endsWith('#alternatives-considered')))
-        const zhSlice = data.readList.find(i => i.category === 'owner-doc' && i.path.startsWith('README.md#'))
-        const enSlice = data.readList.find(i => i.category === 'owner-doc' && i.path.startsWith('README.en.md#'))
-        assert.ok(zhSlice && enSlice, `missing bilingual README slices for ${paths.join(' + ')}`)
-        const zhText = readmeZhLines.slice(zhSlice.startLine - 1, zhSlice.endLine).join('\n')
-        const enText = readmeEnLines.slice(enSlice.startLine - 1, enSlice.endLine).join('\n')
-        assert.match(zhText, linkRowRe, `README.md slice missing table link row for ${scriptPath}`)
-        assert.match(enText, linkRowRe, `README.en.md slice missing table link row for ${scriptPath}`)
-      }
-    }
-
-    const tracked = git(REPO, 'ls-files', '-z').split('\0').filter(Boolean)
-    let mappedCount = 0
-    for (const file of tracked) {
-      const res = runAt(STEWARD_SCRIPTS, 'docs-context.mjs', [
-        '--root', REPO,
-        '--manifest', '.github/docs-ownership.manifest.json',
-        '--context', file,
-        '--role', 'doc-steward',
-        '--json',
-      ], REPO)
-      assert.equal(res.code, 0, `${file} failed: ${res.err}`)
-      const data = JSON.parse(res.out)
-      assert.ok(!data.readList.some(i => /skills\/[^/]+\/templates\/AGENTS\.md$/u.test(i.path)), `${file} loaded template AGENTS.md`)
-      if (data.unmappedPaths.length === 0) mappedCount++
-    }
-    assert.ok(mappedCount >= 56, `expected at least 56 mapped files, got ${mappedCount}`)
-
+  it('keeps subtree instructions while excluding starter templates', t => {
     const sub = sandbox(t)
     write(sub, 'AGENTS.md', '# Root\n')
     write(sub, 'skills/demo/templates/AGENTS.md', '# Starter\n')
     write(sub, 'skills/demo/AGENTS.md', '# Subtree\n')
     write(sub, 'skills/demo/templates/item.md', '# Item\n')
     write(sub, 'm.json', JSON.stringify({ version: 1, owners: [{ id: 'd', paths: ['skills/demo/**'], docs: ['AGENTS.md'] }] }))
-    const subRes = runAt(STEWARD_SCRIPTS, 'docs-context.mjs', ['--root', sub, '--manifest', 'm.json', '--context', 'skills/demo/templates/item.md', '--json'], sub)
+    const subRes = run('docs-context.mjs', ['--root', sub, '--manifest', 'm.json', '--context', 'skills/demo/templates/item.md', '--json'], sub)
     assert.equal(subRes.code, 0, subRes.err)
     const subPaths = JSON.parse(subRes.out).readList.map(i => i.path)
     assert.ok(subPaths.includes('skills/demo/AGENTS.md'))
