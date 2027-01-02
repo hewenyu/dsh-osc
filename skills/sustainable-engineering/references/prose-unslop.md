@@ -1,6 +1,6 @@
 # Prose unslop, Diátaxis modes, and unambiguous writing
 
-Rules for Pass 2 of `unslop`: stripping AI-generated filler and structural muddiness from documentation, decision notes, READMEs, commit messages, and pull request descriptions.
+Remove filler and clarify documentation, decision notes, READMEs, commit messages and pull request descriptions.
 
 ## Cut AI tells on sight
 

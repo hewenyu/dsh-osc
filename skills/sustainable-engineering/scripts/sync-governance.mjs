@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// sustainable-engineering v1.5.0
+// sustainable-engineering v2.0.0
 
 import { createHash } from 'node:crypto'
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs'
@@ -7,7 +7,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 
-const VERSION = '1.5.0'
+const VERSION = '2.0.0'
 const HELP = `Usage: node sync-governance.mjs [--root <dir>] [--target <dir>] [--source <dir>]...
          [--check | --apply] [--all] [--add <script.mjs>]... [--allow-empty] [--json]
 

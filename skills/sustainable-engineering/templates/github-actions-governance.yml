@@ -3,7 +3,7 @@ name: governance
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, master]
 
 permissions:
   contents: read
@@ -15,6 +15,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - uses: actions/setup-node@v4
         with:
@@ -52,6 +53,26 @@ jobs:
 
       - name: Markdown links
         run: node scripts/governance/verify-md-links.mjs
+
+      - name: Adopted project checks
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ -z "$BASE_SHA" ] || [ "$BASE_SHA" = "0000000000000000000000000000000000000000" ]; then
+            BASE_SHA=HEAD
+          fi
+          adopted() {
+            test -f "$1" || git cat-file -e "$BASE_SHA:$1" 2>/dev/null
+          }
+          if adopted scripts/governance/docs-ownership.manifest.json; then
+            node scripts/governance/docs-context.mjs --check
+          fi
+          if adopted scripts/governance/verify-diff-hygiene.mjs; then
+            node scripts/governance/verify-diff-hygiene.mjs
+          fi
+          if adopted .github/acceptance.json; then
+            node scripts/governance/verify-acceptance.mjs --project --base "$BASE_SHA" --timeout-ms 60000
+          fi
 
       - name: Governance tree (AGENTS/CLAUDE delegation, postmortems, dependency notes)
         env:

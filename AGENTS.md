@@ -1,52 +1,29 @@
 # AGENTS.md
 
-This repository publishes five independent Agent Skills with ten standalone Node.js 24+ checks. Before editing `skills/`, read [sustainable-engineering/SKILL.md](skills/sustainable-engineering/SKILL.md) once. Use `docs-context.mjs` for area-specific review.
-
-At session start read [the project checks](.github/acceptance.json). Register new regressions and recurring blockers before handoff using [acceptance-gate](skills/acceptance-gate/SKILL.md). Review and commit the ledger. Before claiming readiness, run the project check below against the target branch in a clean checkout.
-
-## Layout
-
-```
-skills/
-  sustainable-engineering/   core governance (SKILL.md, 7 references, 13 templates, 6 scripts)
-  doc-stewardship/           companion (SKILL.md, 2 references, 1 template, docs-context.mjs)
-  unslop/                    companion (SKILL.md, 3 references, verify-diff-hygiene.mjs)
-  adversarial-review/        companion (SKILL.md, 2 references, verify-review-proof.mjs)
-  acceptance-gate/           companion (SKILL.md, 2 references, verify-acceptance.mjs)
-tests/                       parallel per-tool test suites, contracts, and isolation tests
-.agents/notes/               decision records for this repository
-.github/                     CI, word-budget manifest, and docs-ownership manifest
-.claude-plugin/              Claude Code marketplace entries (one plugin per skill)
-```
+This repository ships one [Sustainable Engineering skill](skills/sustainable-engineering/SKILL.md). Read it before changing the skill. Apply its rules here. Start each session with the [project ledger](.github/acceptance.json). Inspect commands before running them.
 
 ## Commands
 
+Use Node.js 24+ from the repository root. Replace `origin/master` with the actual target branch when needed. Run the final command only in a clean checkout with the ledger committed.
+
 ```sh
+node skills/sustainable-engineering/scripts/docs-context.mjs --manifest .github/docs-ownership.manifest.json --base origin/master
+node skills/sustainable-engineering/scripts/verify-agent-notes.mjs --for-base origin/master
 node --test tests/*.test.mjs
-node skills/sustainable-engineering/scripts/verify-doc-budgets.mjs --manifest .github/doc-budgets.manifest.json
+node skills/sustainable-engineering/scripts/verify-doc-budgets.mjs --manifest .github/doc-budgets.manifest.json --base origin/master
 node skills/sustainable-engineering/scripts/verify-md-links.mjs
-node skills/sustainable-engineering/scripts/verify-agent-notes.mjs --warn-words 900
-node skills/sustainable-engineering/scripts/verify-governance-tree.mjs --bilingual README.md:README.en.md
-node skills/doc-stewardship/scripts/docs-context.mjs --manifest .github/docs-ownership.manifest.json --check
-node skills/unslop/scripts/verify-diff-hygiene.mjs
-node skills/acceptance-gate/scripts/verify-acceptance.mjs --project --base origin/master --timeout-ms 60000
+node skills/sustainable-engineering/scripts/verify-agent-notes.mjs --warn-words 900 --base origin/master
+node skills/sustainable-engineering/scripts/verify-governance-tree.mjs --bilingual README.md:README.en.md --base origin/master
+node skills/sustainable-engineering/scripts/docs-context.mjs --manifest .github/docs-ownership.manifest.json --check
+node skills/sustainable-engineering/scripts/verify-diff-hygiene.mjs
+node skills/sustainable-engineering/scripts/verify-acceptance.mjs --project --base origin/master --timeout-ms 60000
 ```
 
-## Conventions
+## Rules
 
-- **Observed vs. intended behavior.** Code and tests establish observed behavior; explicit requirements, acceptance criteria, and published contracts establish intended behavior. When they disagree, identify and report the discrepancy — do not silently discard requirements or change working code solely to match unverified prose.
-- **Entry word budgets per skill:** `skills/sustainable-engineering/SKILL.md` 900–1,500 words; companions (`doc-stewardship`, `unslop`, `adversarial-review`, `acceptance-gate`) 500–800 words ([two-skill](.agents/notes/implemented/architecture/2026-11-28-independent-core-and-doc-stewardship-skills.md), [four-skill](.agents/notes/implemented/architecture/2026-12-02-unslop-and-adversarial-review-skills.md), [acceptance-gate](.agents/notes/implemented/architecture/2026-12-27-acceptance-gate-and-session-retrospective-skill.md)). Depth goes in `references/`.
-- **Independent skill installation.** No sibling links (`../<other-skill>`) or shared runtime imports; each skill works when copied alone.
-- **One home per fact across references.** Search before adding; link instead of restating.
-- **Stack-agnostic.** Use multi-language examples; cite [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) and [pstack](https://github.com/cursor/plugins/tree/main/pstack) as provenance only.
-- **Standalone scripts:** `.mjs`, `node:` built-ins only, Node.js 24+, `--help`, `--version`, exits 0/1/2 ([rationale](.agents/notes/implemented/architecture/2026-11-23-standalone-zero-dependency-scripts.md), [code-first gates](.agents/notes/implemented/architecture/2026-12-25-code-first-verification-gates.md)). `globSource` stays byte-identical across all eight glob-using scripts.
-- **Script tests:** every script change adds passing and negative-control tests in its own `tests/*.test.mjs`, using a temp dir removed on teardown.
-- **Templates pass the scripts.** Keep note templates, budget manifest, ratchet config, and ownership manifest valid.
-- **Bilingual README parity:** `README.md` and `README.en.md` align on headings, relative links, install paths, and claims (`verify-governance-tree.mjs --bilingual`).
-- **Idiomatic domain terms, never dictionary calques.** Keep symbols, flags, and error codes literal; use native Chinese terms (`fixture` → 测试数据/预设环境, `artifact` → 产物; [rationale](.agents/notes/implemented/architecture/2026-12-21-plain-language-in-existing-skills.md)).
-- **Lead human replies with plain outcomes:** what changed, who is affected, and next step in 1–3 sentences first; `file:line`, commands, and raw evidence below.
-- **Prose rules** ([information-architecture.md](skills/sustainable-engineering/references/information-architecture.md)): delete every comment but toolchain directives, current state, exact names, no reasoning transcripts or AI filler.
-
-## Editing these instructions
-
-`CLAUDE.md` imports this file (`@AGENTS.md`); edit `AGENTS.md` ([rationale](.agents/notes/implemented/process/2026-11-26-claude-md-import-over-symlink.md)).
+- Publish one entry of 900 to 1,500 words, one plugin and one version. Keep the skill independently copyable. Route depth to [references](skills/sustainable-engineering/references/) and update the [ownership map](.github/docs-ownership.manifest.json) with contract changes.
+- Scripts are independent `.mjs` files using `node:` built-ins only. Keep `globSource` identical across consumers. Provide `--help`, `--version`, exits 0/1/2, and a dedicated passing and negative test in a temporary directory removed on teardown.
+- Report conflicts between observed behavior and intended contracts. Test the real entry path. Fix causes, not symptoms. Keep [measured gains](skills/sustainable-engineering/references/performance.md) on hot paths and simple fixes on cold ones.
+- Record substantial decisions and alternatives in [notes](.agents/notes/README.md). Register regressions and recurring blockers before handoff; review and commit the ledger with tests. Only `ready: true` confirms project acceptance.
+- Keep [Chinese](README.md) and [English](README.en.md) headings, links, installation paths and claims aligned. Write stack-neutral guidance, keep identifiers literal and lead replies with outcomes. Remove source comments except toolchain directives. Link facts instead of copying them.
+- `CLAUDE.md` imports `@AGENTS.md`. Edit this file, not the import.

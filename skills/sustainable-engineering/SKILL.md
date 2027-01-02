@@ -1,100 +1,70 @@
 ---
 name: sustainable-engineering
-description: Use when a repository changed by humans and AI agents must stay maintainable for years. Covers bootstrapping AGENTS.md, docs/, and .agents/notes/ in a new or messy repo; recording design decisions with rejected alternatives; adding word budgets, ratchet baselines, and CI gates; shipping a non-trivial feature or refactor without adding entropy; reviewing a PR or auditing repo health for decay; and turning an escaped bug into a permanent guardrail. Works with any language or stack.
+description: >-
+  Use for long-lived engineering work across human and AI sessions: bootstrap a repository, implement or refactor a feature, eliminate the root cause of a bug, measure a hot path, maintain docs and decision memory, clean a diff, conduct a read-only adversarial review, verify delivery, or turn rework into regression checks. Includes 工程治理、性能优化、文档维护、说人话、代码审查、验收和复盘.
 ---
 
 # Sustainable Engineering
 
-Keep a long-lived repository maintainable across many human and agent sessions. The method separates current facts from rationale, gives each fact one home, keeps standing instructions small, and turns recurring lessons into executed checks. Adapted from [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) and [pstack](https://github.com/cursor/plugins/tree/main/pstack) without stack assumptions.
+Leave the next session enough evidence to change the system safely without this conversation. Start with the behavior someone depends on, identify who owns it, and prove what actually happens. Fix the cause even when that means changing the design. Keep ordinary fixes small.
 
-## Why repositories collapse
+## Choose the scope
 
-1. A new session lacks past context, so it infers intent from code.
-2. It optimizes locally, bypassing conventions it cannot see.
-3. Unaware of failed approaches, it reintroduces them.
-4. Each patch adds a branch, copy, or global; nobody dares refactor; the next session infers worse intent from worse code.
+Decide what the caller authorized before looking at a working tree. Use only the relevant sections and their linked references. Installation is one unit; a task does not require reading every manual.
 
-The loop breaks only when context lives in a place every session reads and violations fail an executed check. Checks enforce what is mechanically checkable; architecture boundaries and test strength still rely on review and project-specific gates.
-
-## The model
-
-| Home | Holds | Never holds |
+| Request | Start here | Boundary |
 |---|---|---|
-| `AGENTS.md` (root and subtrees; `CLAUDE.md` imports `@AGENTS.md`) | Standing orders, one to three lines each, each linking its home | Stories, examples, procedures, restated detail |
-| `docs/` | How the system works now: architecture, module contracts, guidelines, cookbooks, postmortems | History, rationale, plans, status annotations |
-| `.agents/notes/{lifecycle}/{class}/yyyy-mm-dd-topic.md` | Why a decision was made, and what was rejected | Current-state reference |
-| Checks (scripts, linters, tests, CI) | Every rule that can be checked mechanically | Rules nobody runs |
+| Explain or rewrite pasted text | [Plain language](references/plain-and-idiomatic.md) | Answer directly. No diff, scan, or file edits. |
+| Edit a named document | [Writing](references/prose-unslop.md) | Only named files. Replace calques in touched paragraphs. |
+| Audit or review | [Independent review](#independent-review) | Read-only. Never repair a finding in the review pass. |
+| Start a project | [Repository setup](#repository-setup) | Establish a small usable baseline. |
+| Build, fix, or optimize | [Understand the change](#understand-the-change) | Follow through implementation, verification and handoff. |
+| Synchronize or prune docs | [Stewardship](references/stewardship-workflows.md) | One bounded diff or maintenance area. |
+| Verify or investigate rework | [Acceptance](#acceptance) | Verification is read-only. Registration changes the project ledger. |
 
-Tests guard the present. Notes guard the future. Postmortems turn each escape into both.
+## Repository setup
 
-## Rules
+Read existing instructions and follow the [adoption ladder](references/adoption-ladder.md). Use [templates](templates/) selectively. Root and subtree `AGENTS.md` contain short standing orders and actual commands. `CLAUDE.md` imports `@AGENTS.md`. Keep current contracts in module documentation, reasons and rejected alternatives in `.agents/notes/`, and repeatable checks in tests and CI. Give each fact [one home](references/information-architecture.md). Do not create placeholder policies or erase unrelated project conventions.
 
-1. **One home per fact.** Search before writing; link instead of copying ([details](references/information-architecture.md)).
-2. **Current facts in `docs/` (outside `postmortem/` and changelogs); why in notes.** Strip history phrases and plans from live docs.
-3. **Write an Agent Note only for non-trivial decisions** (new capability, dependency, interface, format, process rule, or real trade-off; `verify-governance-tree.mjs --base` enforces notes on new direct deps; [threshold](references/agent-notes.md)).
-4. **Every note has `## Alternatives considered`.** No central `INDEX.md`; the path is the index.
-5. **Budget always-loaded text.** Relocate first, condense second, raise last with justification.
-6. **Promote the second identical review comment to a check**, freezing legacy debt with a ratchet (`--base` blocks loosening; [details](references/mechanical-enforcement.md)).
-7. **Prove every guard fails.** Break it, watch it go red, revert.
-8. **Five defensive habits:** explicit correctness over timing; one source of truth; registered seams; change face equals review face; falsifiable real-entry evidence ([details](references/defensive-habits.md)).
-9. **Released external formats are append-only; delete dead internal shims.** `verify-governance-tree.mjs --append-only` blocks edits and duplicate prefixes ([details](references/evolution-and-incidents.md)).
-10. **Delete every comment; keep only toolchain directives.** `verify-diff-hygiene.mjs` scans each code file and fails on any comment the toolchain does not itself parse (`//go:embed`, formatter directives, shebang, version header); `--allow <regex>` extends the list. Reshape confusing code; encode warnings in types, tests, or ratchets; contracts in `docs/`, rationale in `.agents/notes/`. Explained suppressions survive; `@ts-ignore` never does. No AI filler or reasoning transcripts.
+Run tools from the target Git root with Node.js 24+. Use the reviewed project copies under `scripts/governance/`, or set `TOOLS` to this skill's absolute `scripts` directory. Inspect commands before running them. Each script accepts `--root`, `--help`, and `--version`; exit 0 means success, 1 a violation, 2 a usage or configuration error. Use [sync-governance](scripts/sync-governance.mjs) with `--check` before an authorized `--apply`. Review changed instructions separately.
 
-## Workflow A: bootstrap governance
+## Understand the change
 
-Use when a repo lacks `AGENTS.md` or has a wall of rules. Put standing behavior in `AGENTS.md` because most sessions never load this skill.
+1. Read the applicable standing instructions, committed `.github/acceptance.json` if present, and existing worktree changes. Confirm the real base and preserve unrelated work. Compare the original request against recorded requirements. Identify open blockers, waivers and manual approvals.
+2. Start with the affected entry point and its consumers. Use [docs-context](scripts/docs-context.mjs) `--context` before work or `--base` during review, with the project's [ownership map](references/ownership-routing.md). Read mandatory instructions, relevant sections and coupled contracts. Unmapped means unknown. Split oversized tasks by responsibility without dropping required reads.
+3. Query [verify-agent-notes](scripts/verify-agent-notes.mjs) `--for-paths` and search for untagged decisions. Read relevant decisions and alternatives, not every historical note. Proposals are not active rules. Record only substantial decisions using the [note lifecycle](references/agent-notes.md); archive replaced decisions together with their successors.
+4. Separate observed behavior (running code and tests) from intended behavior (requirements and published contracts). Report conflicts explicitly. Reproduce the failure before changing anything. Name a real input, expected result, observable failure and the cheapest check that distinguishes them.
 
-1. Audit via [review-and-audit.md](references/review-and-audit.md). **Risk overrides rung:** active incidents run Workflow D now; active defect classes get a Day 1 ratchet.
-2. Follow [adoption-ladder.md](references/adoption-ladder.md). Day 1: root [templates/AGENTS.md](templates/AGENTS.md), `CLAUDE.md` (`@AGENTS.md`), `.agents/notes/` ([README](templates/agent-notes-README.md)), and one high-risk note.
-3. Brownfield: migrate incrementally — move rationale to notes, rewrite history as current state, link instead of duplicating, and `--init` a ratchet baseline.
-4. Fill templates with verified facts; wire CI checks and prove each fails once.
+## Implement and measure
 
-## Workflow B: ship a non-trivial change without adding entropy
+Trace callers, data representation, state ownership and lifetime. Remove the cause at the highest effective layer. Prefer one source of truth and explicit transitions over timing assumptions. Use existing extension points and [defensive habits](references/defensive-habits.md). Separate mechanical moves from behavioral edits. Delete obsolete internal paths. For released formats follow the [evolution policy](references/evolution-and-incidents.md); coordinate deliberate breaking changes with affected consumers.
 
-1. **Load context.** Read root and subtree `AGENTS.md`; when code/tests disagree with requirements, acceptance criteria, or published contracts, report the discrepancy instead of discarding either side. Query notes via `verify-agent-notes.mjs --for-paths <path>...` (L2 candidates: `proposed/` is unshipped; read `#decision`/`#alternatives-considered` before full notes), plus `rg -l -i "<term>" .agents/notes/{implemented,rejected,proposed} | xargs head -n 3` for untagged notes.
-2. **Place cleanly.** Register new behavior at an existing extension point; give state one named owner. Open or update a note for new seams, format versions, or dependencies.
-3. **Separate faces.** Land moves, renames, and formatting separately from behavior (`--check-change-face`).
-4. **Evidence first.** Sharpen goals into observable entry-path outcomes; mock only network, clock, or model boundaries.
-5. **Implement.** Prefer clear names and types over comments; after two failed fixes on one gate, question their shared premise.
-6. **Update together:** module README or `docs/`, owning note (`proposed/` → `implemented/` when shipped; archive `Supersedes:` targets), and `AGENTS.md` if a standing rule changed.
-7. **Verify narrowly, report honestly.** Run focused tests and gates. Prove guards reject invalid cases for the expected reason. Where `acceptance-gate` is installed, read the committed requirements before work, register new counterexamples and run the project gate before handoff. Report only commands actually run.
+For a hot path, follow the [performance protocol](references/performance.md). Estimate the lower bound, measure baseline and scaling, eliminate unnecessary work, compare more than one design and retain only measured wins with equivalent results. A larger timeout, higher cap or cache does not repair an inefficient algorithm.
 
-## Workflow C: review a change or audit a repository
+Exercise the shipped CLI, server, loader or actual user action. Read back external state. Mock only external boundaries such as the network, clock or model. Prove the test fails for the intended reason before the fix and passes afterward. After two failed fixes, test their shared assumption before trying again.
 
-1. Start fresh and read-only; map changed paths to `AGENTS.md`, guidelines, and notes before reading the diff.
-2. Apply [review-and-audit.md](references/review-and-audit.md), trace beyond `grep`, and prove safety claims by running code.
-3. Score the twelve health signals for audits, reporting command, grade, owning rule, and smallest rung.
+## Keep changes coherent
 
-## Workflow D: turn an escaped bug into a permanent guardrail
+Update public contracts, generated outputs and their consumers in the same change. Use [verify-diff-hygiene](scripts/verify-diff-hygiene.mjs) to find comments and suppressions. Preserve toolchain directives. Turn warnings into executable invariants before deleting them; move rationale and contracts to their owning documents. Follow [comment routing](references/comment-hygiene.md). Avoid unrelated edits and never replace a missing safeguard with prose.
 
-1. Reproduce and fix the root cause with a real-entry regression test; verify it fails with the bug restored.
-2. For subtle systemic bugs, add `docs/postmortem/yyyy-mm-dd-slug.md` from [the template](templates/postmortem.md).
-3. Add class-level guardrails at the highest effective layer (architecture, types, lint/ratchet, test, rule link) and prove each fails on the bug.
-4. Update or supersede the owning note if a design decision changed.
+Check [word budgets](scripts/verify-doc-budgets.mjs), [links](scripts/verify-md-links.mjs) and [governance](scripts/verify-governance-tree.mjs). Promote a repeated review failure to a [mechanical check](references/mechanical-enforcement.md). Freeze existing debt with [ratchet-baseline](scripts/ratchet-baseline.mjs) when needed. Prove a new violation fails without increasing allowances.
 
-## Tools
+## Independent review
 
-Zero-dependency Node.js (>= 24) scripts; `--help`, `--version`, exit `0` ok / `1` violation / `2` usage/config.
+Use a fresh read-only perspective. Define the scope and critical invariant, then take an external `--snapshot` with [verify-review-proof](scripts/verify-review-proof.mjs). Trace the [blast radius](references/blast-radius-proof.md) across callers and persistence boundaries. Verify trusted [structured claims](references/interrogate-protocol.md) with `--verify` and `--check-snapshot`. A temporary directory does not sandbox commands. Require the specific outcome and diagnostic, not just a failing process. Label untested hypotheses separately. For a repository audit apply the [health checklist](references/review-and-audit.md).
 
-| Script | Enforces |
-|---|---|
-| [verify-doc-budgets.mjs](scripts/verify-doc-budgets.mjs) | CJK-aware word ceilings (exact & glob); `--base` guards ceilings |
-| [verify-agent-notes.mjs](scripts/verify-agent-notes.mjs) | Layout, `Touches:`/`Supersedes:` eviction, L2 `--for-paths`/`--for-base`, `--warn-words`, `--base` freeze |
-| [ratchet-baseline.mjs](scripts/ratchet-baseline.mjs) | Baseline (`line`/`match`), `--findings`, `--sarif`, `--base` guard, `--prune --carry-existing` |
-| [verify-md-links.mjs](scripts/verify-md-links.mjs) | Relative Markdown links and heading anchors (skips starter templates) |
-| [verify-governance-tree.mjs](scripts/verify-governance-tree.mjs) | Delegation, scoped ref checks (`--check-refs`), postmortems, `--append-only`, `--bilingual`, dep notes, `--check-change-face` |
-| [sync-governance.mjs](scripts/sync-governance.mjs) | Version/SHA-256 drift (`--check`) and upgrade (`--apply`) for `scripts/governance/` |
+## Acceptance
 
-Templates in [templates/](templates/). Optional companions: `doc-stewardship`, `unslop`, `adversarial-review`, `acceptance-gate`.
+For adopted projects use [verify-acceptance](scripts/verify-acceptance.mjs). Register [requirements and counterexamples](references/acceptance-matrix-and-proof.md) with `--spec` and `--record`, review the ledger diff and commit it with the tests when authorized. Preserve earlier regressions. For repeated rework reconcile an independent session inventory with [retrospective records](references/session-retrospective-loop.md). Keep raw sessions local. For escaped incidents add a real-entry regression and a class-level guard.
 
-## References
+Run focused tests, then the configured project checks in a clean checkout. Use the actual target ref with full Git history:
 
-| Load | When |
-|---|---|
-| [information-architecture.md](references/information-architecture.md) | `AGENTS.md`, `docs/`, prose rules, budgets |
-| [agent-notes.md](references/agent-notes.md) | Writing, L0–L3 loading, or archiving notes |
-| [mechanical-enforcement.md](references/mechanical-enforcement.md) | Gates, ratchets, hooks, CI, generators |
-| [defensive-habits.md](references/defensive-habits.md) | Code structure, state, extension, tests |
-| [evolution-and-incidents.md](references/evolution-and-incidents.md) | Format versioning, migrations, postmortems |
-| [adoption-ladder.md](references/adoption-ladder.md) | Choosing governance rung |
-| [review-and-audit.md](references/review-and-audit.md) | PR review or repo audit |
+```sh
+node "$TOOLS/verify-acceptance.mjs" --project --base "$BASE" --json
+```
+
+Only `ready: true` confirms recorded acceptance. Preview, a successful registration or a green unit suite cannot establish it. Check the request again for omissions.
+
+## Output contract
+
+Lead with the outcome, affected callers and next action. For reviews state the verdict, verified findings with locations and reproduction commands, and unresolved risks. For delivery name the revision, checks actually run, measured changes, pending approvals, waivers and untested platforms. Keep identifiers literal and use idiomatic language.

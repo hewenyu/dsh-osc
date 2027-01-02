@@ -1,12 +1,12 @@
 #!/usr/bin/env node
-// sustainable-engineering v1.5.0
+// sustainable-engineering v2.0.0
 
 import { execFileSync } from 'node:child_process'
 import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { parseArgs } from 'node:util'
 
-const VERSION = '1.5.0'
+const VERSION = '2.0.0'
 const HELP = `Usage: node verify-agent-notes.mjs [--root <dir>] [--dir <notes-dir>] [--classes <a,b,...>]
          [--warn-words <n>] [--base <git-ref> [--allow-frozen-change]]
          [--for-paths <repo-path>... | --for-base <git-ref>] [--json]

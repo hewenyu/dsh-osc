@@ -63,7 +63,7 @@ Run this against any document an agent produced:
 
 ## Word budgets
 
-Standing documents get hard word ceilings (deterministic size proxies, not exact LLM token counts) in a manifest ([template](../templates/doc-budgets.manifest.json)) checked by [`verify-doc-budgets.mjs`](../scripts/verify-doc-budgets.mjs). Use glob defaults (`**/AGENTS.md: 600`, `docs/**/*.md: 2500`, `.agents/notes/{proposed,implemented}/**/*.md: 1200`) so parallel branches adding docs or subtree rules avoid manifest conflicts; exact paths override globs, lowest glob wins. Reasonable ceilings: root `AGENTS.md` 1,200–2,000; subtree `AGENTS.md` 600; `architecture.md` 2,400. `--base` fails raised ceilings, removed entries, or looser exact overrides unless `--allow-ceiling-change` is passed.
+Standing documents get word ceilings (size proxies, not exact token counts) in a [manifest](../templates/doc-budgets.manifest.json) checked by [verify-doc-budgets](../scripts/verify-doc-budgets.mjs). Use glob defaults (`**/AGENTS.md: 600`, `docs/**/*.md: 2500`, `.agents/notes/{proposed,implemented}/**/*.md: 1200`) to avoid conflicts. Exact paths override globs; lowest glob wins. `--base` blocks raised ceilings, removed entries and looser overrides. A Git rename must retain or lower the ceiling. An exact entry can retire with its deleted directory. Reviewed policy changes use `--allow-ceiling-change`.
 
 When the check fails, in this order:
 

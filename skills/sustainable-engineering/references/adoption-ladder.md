@@ -4,7 +4,7 @@ Adopt governance in the order that pays back fastest. Each rung is useful on its
 
 Scripts below are copied from this skill's `scripts/` into the target repository's `scripts/governance/`; templates come from `templates/`. Run `sync-governance.mjs --check` (or `--apply`) to detect drift and upgrade vendored copies across repositories.
 
-**Risk overrides rung.** The ladder governs optional governance, not incident response. An active incident runs Workflow D (fix, regression test, postmortem, guardrail) immediately at any rung. A pattern actively causing defects gets one ratchet rule the same day, even on Day 1. Pull forward only what the risk needs, not the rest of its rung.
+**Risk overrides rung.** Follow the [incident response procedure](evolution-and-incidents.md#the-incident-to-guardrail-loop) immediately at any rung. A pattern actively causing defects gets one ratchet rule the same day, even on Day 1. Pull forward only what the risk needs, not the rest of its rung.
 
 ## Day 1 (15 minutes, solo or brownfield)
 
@@ -23,7 +23,7 @@ Goal: the words stay small and the notes stay well-formed without anyone remembe
 
 1. Copy `verify-doc-budgets.mjs`, `verify-agent-notes.mjs`, `verify-md-links.mjs`, and `verify-governance-tree.mjs` to `scripts/governance/` (add `sync-governance.mjs` for multi-repo upkeep).
 2. Add [templates/doc-budgets.manifest.json](../templates/doc-budgets.manifest.json) to `scripts/governance/` with ceilings about 10% above current word counts (`--list` shows them). Remove entries for files you do not have. Relocate oversized files first; then set ceilings 10% above the reduced count.
-3. Wire all checks into CI ([templates/github-actions-governance.yml](../templates/github-actions-governance.yml); the ratchet step stays skipped until adopted). Make each fail once on purpose.
+3. Wire checks into CI ([template](../templates/github-actions-governance.yml)). Make each fail once on purpose. To adopt [project acceptance](acceptance-matrix-and-proof.md), copy `verify-acceptance.mjs`, register the first real requirement with its diagnostic counterexample and commit both. For [documentation routing](ownership-routing.md), copy `docs-context.mjs` with the project ownership manifest. Add `verify-diff-hygiene.mjs` when adopting [comment checks](comment-hygiene.md).
 4. Start `docs/architecture.md` as a one-page map: components, data flow, extension points. Copy [templates/docs-AGENTS.md](../templates/docs-AGENTS.md) to `docs/AGENTS.md`.
 5. Brownfield: move rationale paragraphs out of existing docs into notes, and rewrite history phrases ("we used to") as current state.
 

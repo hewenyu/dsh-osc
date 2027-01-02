@@ -1,6 +1,6 @@
 # Comment deletion, suppression triage, and constraint encoding
 
-Detailed rules for Pass 1 of `unslop`: deleting source comments, handling lint/type suppressions, and converting fragile text warnings into structural guarantees.
+Delete source comments, handle lint and type suppressions, and convert warnings into structural guarantees. Preserve the standard Go `// Code generated … DO NOT EDIT.` marker before the package clause. Verify generated outputs through their generator rather than hand-editing them.
 
 ## Why every comment goes
 
